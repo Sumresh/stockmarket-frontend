@@ -1,13 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
 import * as XLSX from 'xlsx'
-import { Plus, Trash2, RefreshCw, Play, X, Check, Upload, FileText, AlertTriangle } from 'lucide-react'
+import { Plus, Trash2, RefreshCw, Play, X, Check, Upload, FileText, AlertTriangle, Edit, CheckSquare, Square, Minus, Pencil, Save } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
-import { getPortfolio, addHolding, deleteHolding, runPortfolioCheck, importCsvPortfolio } from '../utils/api'
+import { getPortfolio, addHolding, deleteHolding, runPortfolioCheck, importCsvPortfolio, importGrowwCsv, importGrowwPortfolio, importZerodha, importIndmoney } from '../utils/api'
 import Modal from '../components/Modal'
 import SignalBadge from '../components/SignalBadge'
 import StockSearch from '../components/StockSearch'
-import { ISIN_TO_SYMBOL } from '../data/nse-stocks'
+import { ISIN_TO_SYMBOL, NAME_TO_SYMBOL } from '../data/nse-stocks'
 
 export default function PortfolioPage() {
   const { user } = useAuth()
@@ -25,11 +25,23 @@ export default function PortfolioPage() {
   const [avgPrice, setAvgPrice] = useState('')
   const [saving, setSaving] = useState(false)
 
-  // CSV import
+  // Import
   const [showCsvImport, setShowCsvImport] = useState(false)
   const [csvImporting, setCsvImporting] = useState(false)
   const [csvResult, setCsvResult] = useState(null)
+  const [brokerChoice, setBrokerChoice] = useState('groww-csv') // which broker endpoint to use
+  const [growwToken, setGrowwToken] = useState('')               // only for Groww API token flow
   const fileInputRef = useRef(null)
+
+  // Multi-select & bulk edit
+  const [selected, setSelected] = useState(new Set())
+  const [showBulkEdit, setShowBulkEdit] = useState(false)
+  const [bulkEdits, setBulkEdits] = useState({}) // { ticker: { quantity, avg_buy_price } }
+  const [bulkSaving, setBulkSaving] = useState(false)
+
+  // Single-row inline edit
+  const [editingRow, setEditingRow] = useState(null) // ticker being edited inline
+  const [editValues, setEditValues] = useState({ quantity: '', avg_buy_price: '' })
 
   useEffect(() => { fetchHoldings() }, [])
 
@@ -68,9 +80,156 @@ export default function PortfolioPage() {
     try {
       await deleteHolding(t)
       showToast(`${t} removed.`, 'success')
+      setSelected((prev) => { const next = new Set(prev); next.delete(t); return next })
       await fetchHoldings()
     } catch {
       showToast('Failed to remove holding.', 'error')
+    }
+  }
+
+  // ── Single-row inline edit ──────────────────────────────────
+  const startInlineEdit = (h) => {
+    setEditingRow(h.ticker)
+    setEditValues({ quantity: String(h.quantity), avg_buy_price: String(h.avg_buy_price) })
+  }
+
+  const cancelInlineEdit = () => {
+    setEditingRow(null)
+    setEditValues({ quantity: '', avg_buy_price: '' })
+  }
+
+  const saveInlineEdit = async () => {
+    const q = parseFloat(editValues.quantity)
+    const p = parseFloat(editValues.avg_buy_price)
+    if (!q || !p || q <= 0 || p <= 0) {
+      showToast('Enter valid quantity and price.', 'error')
+      return
+    }
+    try {
+      await addHolding(editingRow, q, p)
+      showToast(`${editingRow} updated.`, 'success')
+      setEditingRow(null)
+      setEditValues({ quantity: '', avg_buy_price: '' })
+      await fetchHoldings()
+    } catch {
+      showToast('Failed to update holding.', 'error')
+    }
+  }
+
+  // ── Multi-select helpers ─────────────────────────────────────
+  const allSelected = holdings.length > 0 && selected.size === holdings.length
+  const someSelected = selected.size > 0 && selected.size < holdings.length
+
+  const toggleSelect = (ticker) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(ticker)) next.delete(ticker)
+      else next.add(ticker)
+      return next
+    })
+  }
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelected(new Set())
+    } else {
+      setSelected(new Set(holdings.map((h) => h.ticker)))
+    }
+  }
+
+  const clearSelection = () => setSelected(new Set())
+
+  // ── Bulk edit ────────────────────────────────────────────────
+  const openBulkEdit = () => {
+    const edits = {}
+    holdings
+      .filter((h) => selected.has(h.ticker))
+      .forEach((h) => {
+        edits[h.ticker] = { quantity: String(h.quantity), avg_buy_price: String(h.avg_buy_price) }
+      })
+    setBulkEdits(edits)
+    setShowBulkEdit(true)
+  }
+
+  const updateBulkEdit = (ticker, field, value) => {
+    setBulkEdits((prev) => ({
+      ...prev,
+      [ticker]: { ...prev[ticker], [field]: value },
+    }))
+  }
+
+  const handleBulkSave = async () => {
+    setBulkSaving(true)
+    let successCount = 0
+    let failCount = 0
+    for (const [tick, vals] of Object.entries(bulkEdits)) {
+      const q = parseFloat(vals.quantity)
+      const p = parseFloat(vals.avg_buy_price)
+      if (!q || !p || q <= 0 || p <= 0) {
+        failCount++
+        continue
+      }
+      try {
+        await addHolding(tick, q, p)
+        successCount++
+      } catch {
+        failCount++
+      }
+    }
+    if (successCount > 0) showToast(`${successCount} holding(s) updated.`, 'success')
+    if (failCount > 0) showToast(`${failCount} holding(s) failed to update.`, 'error')
+    setShowBulkEdit(false)
+    setSelected(new Set())
+    setBulkSaving(false)
+    await fetchHoldings()
+  }
+
+  // ── Bulk delete ──────────────────────────────────────────────
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+
+  const handleBulkDelete = async () => {
+    const tickers = [...selected]
+    console.log('[BulkDelete] Starting. Selected tickers:', tickers)
+    if (tickers.length === 0) {
+      console.log('[BulkDelete] Nothing selected, aborting.')
+      return
+    }
+    const confirmed = window.confirm(`Remove ${tickers.length} holding(s) from portfolio?\n\n${tickers.join(', ')}`)
+    console.log('[BulkDelete] User confirmed:', confirmed)
+    if (!confirmed) return
+
+    setBulkDeleting(true)
+    try {
+      const results = await Promise.allSettled(
+        tickers.map((t) => {
+          console.log('[BulkDelete] Sending delete for:', t)
+          return deleteHolding(t)
+        })
+      )
+      console.log('[BulkDelete] All results:', results)
+      const successCount = results.filter((r) => r.status === 'fulfilled').length
+      const failCount = results.filter((r) => r.status === 'rejected').length
+      console.log('[BulkDelete] Success:', successCount, 'Failed:', failCount)
+
+      if (successCount > 0) showToast(`${successCount} holding(s) removed.`, 'success')
+      if (failCount > 0) {
+        const failedTickers = tickers.filter((_, i) => results[i].status === 'rejected')
+        showToast(`Failed to remove: ${failedTickers.join(', ')}`, 'error')
+        console.error('[BulkDelete] Failed tickers:', failedTickers)
+        results.forEach((r, i) => {
+          if (r.status === 'rejected') {
+            console.error(`[BulkDelete] ${tickers[i]} error:`, r.reason?.response?.data || r.reason?.message || r.reason)
+          }
+        })
+      }
+    } catch (err) {
+      showToast('Bulk delete failed.', 'error')
+      console.error('[BulkDelete] Unexpected error:', err)
+    } finally {
+      setSelected(new Set())
+      setBulkDeleting(false)
+      await fetchHoldings()
+      console.log('[BulkDelete] Complete. Holdings refreshed.')
     }
   }
 
@@ -128,69 +287,88 @@ export default function PortfolioPage() {
     }
   }
 
-  // ── CSV / Excel Import Handler ─────────────────────────────────
+  // ── Broker-aware Import Handler ────────────────────────────────
   const handleImportFile = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
     setCsvImporting(true)
     setCsvResult(null)
     try {
-      let csvText
-      const isExcel = /\.xlsx?$/i.test(file.name)
-      if (isExcel) {
-        // Convert Excel → CSV using SheetJS
-        // Broker exports (Groww, Zerodha) often have metadata rows
-        // (Name, Client ID, etc.) before the actual holdings table.
-        // We scan for the row that looks like a header row.
+      let res
+
+      if (brokerChoice === 'groww-csv') {
+        // Groww CSV — send raw CSV text; backend resolves via ISIN
+        const csvText = await file.text()
+        res = await importGrowwCsv(csvText)
+
+      } else if (brokerChoice === 'zerodha') {
+        // Zerodha XLSX — base64 encode the file
         const buffer = await file.arrayBuffer()
-        const workbook = XLSX.read(buffer, { type: 'array' })
-        const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
-        const allRows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' })
+        const bytes = new Uint8Array(buffer)
+        let binary = ''
+        bytes.forEach((b) => (binary += String.fromCharCode(b)))
+        const fileBase64 = btoa(binary)
+        res = await importZerodha(fileBase64)
 
-        // Find the header row — look for any row containing words like
-        // symbol/ticker AND quantity AND price (case-insensitive)
-        const HEADER_KEYWORDS = [
-          /symbol|ticker|scrip|instrument|stock/i,
-          /qty|quantity|shares|units/i,
-          /price|cost|avg/i,
-        ]
-        let headerIdx = 0
-        for (let i = 0; i < Math.min(allRows.length, 20); i++) {
-          const rowStr = allRows[i].map(String).join(' ').toLowerCase()
-          const matches = HEADER_KEYWORDS.filter((re) => re.test(rowStr))
-          if (matches.length >= 2) {
-            headerIdx = i
-            break
+      } else if (brokerChoice === 'indmoney') {
+        // INDmoney PDF — base64 encode the file
+        const buffer = await file.arrayBuffer()
+        const bytes = new Uint8Array(buffer)
+        let binary = ''
+        bytes.forEach((b) => (binary += String.fromCharCode(b)))
+        const fileBase64 = btoa(binary)
+        res = await importIndmoney(fileBase64)
+
+      } else {
+        // Generic CSV fallback — needs a real symbol column
+        let csvText
+        const isExcel = /\.xlsx?$/i.test(file.name)
+        if (isExcel) {
+          const buffer = await file.arrayBuffer()
+          const workbook = XLSX.read(buffer, { type: 'array' })
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
+          const allRows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' })
+          const HEADER_KEYWORDS = [
+            /symbol|ticker|scrip|instrument|stock/i,
+            /qty|quantity|shares|units/i,
+            /price|cost|avg/i,
+          ]
+          let headerIdx = 0
+          for (let i = 0; i < Math.min(allRows.length, 20); i++) {
+            const rowStr = allRows[i].map(String).join(' ').toLowerCase()
+            const matches = HEADER_KEYWORDS.filter((re) => re.test(rowStr))
+            if (matches.length >= 2) { headerIdx = i; break }
           }
-        }
-
-        // Rebuild a clean sheet from headerIdx onwards → CSV
-        const cleanRows = allRows.slice(headerIdx)
-
-        // Map company names/ISINs → NSE ticker symbols using our stock data.
-        // Groww uses full names like "TATA STEEL LIMITED" instead of "TATASTEEL".
-        // Find the ISIN column index and ticker column index in the header row.
-        const headerRow = cleanRows[0] || []
-        const isinIdx = headerRow.findIndex((h) => /isin/i.test(String(h)))
-        const tickerIdx = headerRow.findIndex((h) => /stock|symbol|ticker|scrip|instrument|name/i.test(String(h)))
-
-        if (isinIdx >= 0 && tickerIdx >= 0) {
-          for (let r = 1; r < cleanRows.length; r++) {
-            const isinVal = String(cleanRows[r][isinIdx] || '').trim()
-            if (isinVal && ISIN_TO_SYMBOL[isinVal]) {
-              cleanRows[r][tickerIdx] = ISIN_TO_SYMBOL[isinVal]
+          const cleanRows = allRows.slice(headerIdx)
+          const headerRow = cleanRows[0] || []
+          const isinIdx = headerRow.findIndex((h) => /isin/i.test(String(h)))
+          const tickerIdx = headerRow.findIndex((h) => /stock|symbol|ticker|scrip|instrument|name/i.test(String(h)))
+          if (isinIdx >= 0 && tickerIdx >= 0) {
+            for (let r = 1; r < cleanRows.length; r++) {
+              const isinVal = String(cleanRows[r][isinIdx] || '').trim()
+              if (isinVal && ISIN_TO_SYMBOL[isinVal]) cleanRows[r][tickerIdx] = ISIN_TO_SYMBOL[isinVal]
+              else {
+                const nameVal = String(cleanRows[r][tickerIdx] || '').trim().toLowerCase()
+                if (nameVal && NAME_TO_SYMBOL[nameVal]) cleanRows[r][tickerIdx] = NAME_TO_SYMBOL[nameVal]
+              }
+            }
+          } else if (tickerIdx >= 0) {
+            for (let r = 1; r < cleanRows.length; r++) {
+              const nameVal = String(cleanRows[r][tickerIdx] || '').trim().toLowerCase()
+              if (nameVal && NAME_TO_SYMBOL[nameVal]) cleanRows[r][tickerIdx] = NAME_TO_SYMBOL[nameVal]
             }
           }
+          const cleanSheet = XLSX.utils.aoa_to_sheet(cleanRows)
+          csvText = XLSX.utils.sheet_to_csv(cleanSheet)
+        } else {
+          csvText = await file.text()
         }
-
-        const cleanSheet = XLSX.utils.aoa_to_sheet(cleanRows)
-        csvText = XLSX.utils.sheet_to_csv(cleanSheet)
-      } else {
-        csvText = await file.text()
+        res = await importCsvPortfolio(csvText)
       }
-      const res = await importCsvPortfolio(csvText)
+
       setCsvResult(res)
-      showToast(`Imported ${res.imported} holding(s) from ${isExcel ? 'Excel' : 'CSV'}!`, 'success')
+      const label = { 'groww-csv': 'Groww CSV', zerodha: 'Zerodha XLSX', indmoney: 'INDmoney PDF', other: 'CSV/Excel' }[brokerChoice]
+      showToast(`Imported ${res.imported} holding(s) from ${label}!`, 'success')
       await fetchHoldings()
     } catch (err) {
       const detail = err.response?.data?.detail || err.response?.data?.error || err.message
@@ -199,6 +377,25 @@ export default function PortfolioPage() {
     } finally {
       setCsvImporting(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  // Groww API token submit
+  const handleGrowwTokenImport = async () => {
+    if (!growwToken.trim()) return
+    setCsvImporting(true)
+    setCsvResult(null)
+    try {
+      const res = await importGrowwPortfolio(growwToken.trim())
+      setCsvResult(res)
+      showToast(`Imported ${res.imported} holding(s) via Groww API!`, 'success')
+      await fetchHoldings()
+    } catch (err) {
+      const detail = err.response?.data?.detail || err.response?.data?.error || err.message
+      setCsvResult({ error: detail })
+      showToast(`Import failed: ${detail}`, 'error')
+    } finally {
+      setCsvImporting(false)
     }
   }
 
@@ -234,43 +431,149 @@ export default function PortfolioPage() {
           </div>
         </div>
 
-        {/* CSV Import Section */}
+        {/* Bulk Action Bar */}
+        {selected.size > 0 && (
+          <div style={styles.bulkBar}>
+            <div style={styles.bulkBarLeft}>
+              <CheckSquare size={16} color="var(--accent-green)" />
+              <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700' }}>
+                {selected.size} selected
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button className="btn btn-ghost btn-sm" onClick={openBulkEdit}>
+                <Edit size={14} /> Edit Selected
+              </button>
+              <button className="btn btn-danger btn-sm" onClick={handleBulkDelete} disabled={bulkDeleting}>
+                <Trash2 size={14} /> {bulkDeleting ? 'Deleting...' : 'Delete Selected'}
+              </button>
+              <button
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px 8px', fontSize: '0.78rem' }}
+                onClick={clearSelection}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Import Section */}
         {showCsvImport && (
           <div className="glass-card" style={styles.csvSection}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
               <FileText size={18} color="var(--accent-blue)" />
-              <h3 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.95rem' }}>Import from CSV</h3>
+              <h3 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.95rem' }}>Import from Broker</h3>
               <button style={styles.closeBtn} onClick={() => { setShowCsvImport(false); setCsvResult(null) }}>
                 <X size={16} />
               </button>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginBottom: '14px', lineHeight: '1.6' }}>
-              Upload a CSV exported from any broker app (Groww, Zerodha, Upstox, etc.).<br />
-              The system auto-detects columns like <strong style={{ color: 'var(--text-secondary)' }}>Symbol/Ticker</strong>,{' '}
-              <strong style={{ color: 'var(--text-secondary)' }}>Quantity</strong>, and{' '}
-              <strong style={{ color: 'var(--text-secondary)' }}>Avg Buy Price</strong> — exact header names don't matter.
-            </p>
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <label
-                htmlFor="csv-file-input"
-                className="btn btn-primary btn-sm"
-                style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Upload size={14} /> {csvImporting ? 'Importing...' : 'Choose File'}
-              </label>
-              <input
-                id="csv-file-input"
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-                style={{ display: 'none' }}
-                onChange={handleImportFile}
-                disabled={csvImporting}
-              />
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                Supports: .csv, .xlsx, .xls from Groww, Zerodha, Upstox, etc.
-              </span>
+
+            {/* Broker Dropdown */}
+            <div style={{ marginBottom: '16px' }}>
+              <label className="form-label" style={{ marginBottom: '6px', display: 'block' }}>Select your broker</label>
+              <div style={styles.brokerGrid}>
+                {[
+                  { value: 'groww-csv', label: 'Groww', sub: 'CSV export', icon: '📄' },
+                  { value: 'groww-api', label: 'Groww', sub: 'API token', icon: '🔑' },
+                  { value: 'zerodha',   label: 'Zerodha', sub: 'XLSX export', icon: '📊' },
+                  { value: 'indmoney', label: 'INDmoney', sub: 'PDF export', icon: '📑' },
+                  { value: 'other',    label: 'Other', sub: 'CSV/XLSX', icon: '🗂️' },
+                ].map((b) => (
+                  <button
+                    key={b.value}
+                    type="button"
+                    style={{
+                      ...styles.brokerBtn,
+                      ...(brokerChoice === b.value ? styles.brokerBtnActive : {}),
+                    }}
+                    onClick={() => { setBrokerChoice(b.value); setCsvResult(null) }}
+                  >
+                    <span style={{ fontSize: '1.2rem' }}>{b.icon}</span>
+                    <span style={{ fontWeight: '700', fontSize: '0.82rem' }}>{b.label}</span>
+                    <span style={{ fontSize: '0.68rem', color: brokerChoice === b.value ? 'var(--accent-green)' : 'var(--text-muted)' }}>{b.sub}</span>
+                  </button>
+                ))}
+              </div>
             </div>
+
+            {/* Description per broker */}
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginBottom: '14px', lineHeight: '1.6' }}>
+              {brokerChoice === 'groww-csv' && <>
+                Export your holdings from <strong>Groww → Portfolio → Download CSV</strong>.<br />
+                ISIN-based matching handles full company names automatically.
+              </>}
+              {brokerChoice === 'groww-api' && <>
+                Paste your <strong>Groww API token</strong> — no file needed. The backend fetches holdings directly.
+              </>}
+              {brokerChoice === 'zerodha' && <>
+                Export from <strong>Zerodha Console → Holdings → Download XLSX</strong>.<br />
+                Symbol column is used directly — most reliable.
+              </>}
+              {brokerChoice === 'indmoney' && <>
+                Export from <strong>INDmoney → Portfolio → Download PDF</strong>.<br />
+                ISIN-based matching; assumes single-lot buys per stock.
+              </>}
+              {brokerChoice === 'other' && <>
+                Any broker CSV/XLSX with a <strong>Symbol/Ticker</strong>, <strong>Quantity</strong>, and <strong>Avg Price</strong> column.
+              </>}
+            </p>
+
+            {/* Groww API token flow */}
+            {brokerChoice === 'groww-api' ? (
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type="password"
+                  className="form-input"
+                  placeholder="Paste your Groww API token…"
+                  value={growwToken}
+                  onChange={(e) => setGrowwToken(e.target.value)}
+                  style={{ flex: '1 1 200px', minWidth: '0' }}
+                  disabled={csvImporting}
+                />
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={handleGrowwTokenImport}
+                  disabled={csvImporting || !growwToken.trim()}
+                >
+                  <Upload size={14} />
+                  {csvImporting ? 'Importing…' : 'Import'}
+                </button>
+              </div>
+            ) : (
+              /* File upload flow */
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <label
+                  htmlFor="csv-file-input"
+                  className="btn btn-primary btn-sm"
+                  style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Upload size={14} /> {csvImporting ? 'Importing…' : 'Choose File'}
+                </label>
+                <input
+                  id="csv-file-input"
+                  ref={fileInputRef}
+                  type="file"
+                  accept={
+                    brokerChoice === 'indmoney'
+                      ? '.pdf,application/pdf'
+                      : brokerChoice === 'zerodha'
+                      ? '.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel'
+                      : brokerChoice === 'groww-csv'
+                      ? '.csv,text/csv'
+                      : '.csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel'
+                  }
+                  style={{ display: 'none' }}
+                  onChange={handleImportFile}
+                  disabled={csvImporting}
+                />
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  {brokerChoice === 'indmoney' && 'Accepts: .pdf'}
+                  {brokerChoice === 'zerodha'  && 'Accepts: .xlsx, .xls'}
+                  {brokerChoice === 'groww-csv' && 'Accepts: .csv'}
+                  {brokerChoice === 'other'    && 'Accepts: .csv, .xlsx, .xls'}
+                </span>
+              </div>
+            )}
 
             {/* CSV Result */}
             {csvResult && !csvResult.error && (
@@ -360,6 +663,21 @@ export default function PortfolioPage() {
               <table className="data-table">
                 <thead>
                   <tr>
+                    <th style={{ width: '40px', textAlign: 'center' }}>
+                      <button
+                        onClick={toggleSelectAll}
+                        style={styles.checkboxBtn}
+                        title={allSelected ? 'Deselect all' : 'Select all'}
+                      >
+                        {allSelected ? (
+                          <CheckSquare size={16} color="var(--accent-green)" />
+                        ) : someSelected ? (
+                          <Minus size={16} color="var(--accent-green)" style={{ background: 'var(--accent-green-dim)', borderRadius: '3px' }} />
+                        ) : (
+                          <Square size={16} color="var(--text-muted)" />
+                        )}
+                      </button>
+                    </th>
                     <th>Ticker</th>
                     <th>Quantity</th>
                     <th>Avg Buy Price</th>
@@ -369,33 +687,112 @@ export default function PortfolioPage() {
                 </thead>
                 <tbody>
                   {holdings.map((h) => {
-                    const investment = (h.quantity * h.avg_buy_price).toLocaleString('en-IN', { maximumFractionDigits: 0 })
+                    const isEditing = editingRow === h.ticker
+                    const displayQty = isEditing ? editValues.quantity : h.quantity
+                    const displayPrice = isEditing ? editValues.avg_buy_price : h.avg_buy_price
+                    const investment = (parseFloat(displayQty || 0) * parseFloat(displayPrice || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 })
+                    const isSelected = selected.has(h.ticker)
                     return (
-                      <tr key={h.ticker}>
+                      <tr
+                        key={h.ticker}
+                        style={{
+                          ...(isSelected ? { background: 'rgba(0,255,157,0.04)' } : {}),
+                          ...(isEditing ? { background: 'rgba(0,255,157,0.06)', borderLeft: '3px solid var(--accent-green)' } : {}),
+                        }}
+                      >
+                        <td style={{ textAlign: 'center' }}>
+                          <button
+                            onClick={() => toggleSelect(h.ticker)}
+                            style={styles.checkboxBtn}
+                          >
+                            {isSelected ? (
+                              <CheckSquare size={16} color="var(--accent-green)" />
+                            ) : (
+                              <Square size={16} color="var(--text-muted)" />
+                            )}
+                          </button>
+                        </td>
                         <td>
                           <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '1rem', color: 'var(--accent-green)' }}>
                             {h.ticker}
                           </span>
                         </td>
-                        <td style={{ color: 'var(--text-secondary)' }}>{h.quantity}</td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>₹{h.avg_buy_price}</td>
+                        <td>
+                          {isEditing ? (
+                            <input
+                              type="number"
+                              className="form-input"
+                              style={styles.inlineInput}
+                              value={editValues.quantity}
+                              onChange={(e) => setEditValues((v) => ({ ...v, quantity: e.target.value }))}
+                              min="0.001"
+                              step="any"
+                              autoFocus
+                            />
+                          ) : (
+                            <span style={{ color: 'var(--text-secondary)' }}>{h.quantity}</span>
+                          )}
+                        </td>
+                        <td>
+                          {isEditing ? (
+                            <input
+                              type="number"
+                              className="form-input"
+                              style={styles.inlineInput}
+                              value={editValues.avg_buy_price}
+                              onChange={(e) => setEditValues((v) => ({ ...v, avg_buy_price: e.target.value }))}
+                              min="0.01"
+                              step="any"
+                            />
+                          ) : (
+                            <span style={{ fontFamily: 'var(--font-mono)' }}>₹{h.avg_buy_price}</span>
+                          )}
+                        </td>
                         <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>₹{investment}</td>
                         <td>
-                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                            <button
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => window.location.assign(`/verdict/${h.ticker}`)}
-                              title="Analyze"
-                            >
-                              Analyze
-                            </button>
-                            <button
-                              className="btn btn-danger btn-sm"
-                              onClick={() => handleDelete(h.ticker)}
-                              title="Remove"
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                            {isEditing ? (
+                              <>
+                                <button
+                                  className="btn btn-primary btn-sm"
+                                  onClick={saveInlineEdit}
+                                  title="Save changes"
+                                >
+                                  <Save size={13} /> Save
+                                </button>
+                                <button
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={cancelInlineEdit}
+                                  title="Cancel"
+                                >
+                                  <X size={13} />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => startInlineEdit(h)}
+                                  title="Edit holding"
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => window.location.assign(`/verdict/${h.ticker}`)}
+                                  title="Analyze"
+                                >
+                                  Analyze
+                                </button>
+                                <button
+                                  className="btn btn-danger btn-sm"
+                                  onClick={() => handleDelete(h.ticker)}
+                                  title="Remove"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -497,6 +894,72 @@ export default function PortfolioPage() {
           )}
         </form>
       </Modal>
+
+      {/* Bulk Edit Modal */}
+      <Modal
+        isOpen={showBulkEdit}
+        onClose={() => setShowBulkEdit(false)}
+        title={`Edit ${Object.keys(bulkEdits).length} Holding(s)`}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setShowBulkEdit(false)}>Cancel</button>
+            <button
+              className="btn btn-primary"
+              onClick={handleBulkSave}
+              disabled={bulkSaving}
+            >
+              {bulkSaving ? 'Saving...' : <><Check size={14} /> Save All Changes</>}
+            </button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
+          {/* Table header */}
+          <div style={styles.bulkEditHeader}>
+            <span style={{ flex: '1 1 120px', minWidth: '80px' }}>Ticker</span>
+            <span style={{ flex: '1 1 100px', minWidth: '80px' }}>Quantity</span>
+            <span style={{ flex: '1 1 120px', minWidth: '90px' }}>Avg Buy Price (₹)</span>
+            <span style={{ flex: '0 0 90px', textAlign: 'right' }}>Investment</span>
+          </div>
+
+          {/* Editable rows */}
+          {Object.entries(bulkEdits).map(([tick, vals]) => {
+            const inv = (parseFloat(vals.quantity || 0) * parseFloat(vals.avg_buy_price || 0))
+            return (
+              <div key={tick} style={styles.bulkEditRow}>
+                <span style={{ flex: '1 1 120px', minWidth: '80px', fontFamily: 'var(--font-mono)', fontWeight: '700', color: 'var(--accent-green)', fontSize: '0.9rem' }}>
+                  {tick}
+                </span>
+                <div style={{ flex: '1 1 100px', minWidth: '80px' }}>
+                  <input
+                    type="number"
+                    className="form-input"
+                    style={{ padding: '8px 10px', fontSize: '0.85rem' }}
+                    value={vals.quantity}
+                    onChange={(e) => updateBulkEdit(tick, 'quantity', e.target.value)}
+                    min="0.001"
+                    step="any"
+                  />
+                </div>
+                <div style={{ flex: '1 1 120px', minWidth: '90px' }}>
+                  <input
+                    type="number"
+                    className="form-input"
+                    style={{ padding: '8px 10px', fontSize: '0.85rem' }}
+                    value={vals.avg_buy_price}
+                    onChange={(e) => updateBulkEdit(tick, 'avg_buy_price', e.target.value)}
+                    min="0.01"
+                    step="any"
+                  />
+                </div>
+                <span style={{ flex: '0 0 90px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  ₹{inv > 0 ? inv.toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '—'}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      </Modal>
     </div>
   )
 }
@@ -548,5 +1011,56 @@ const styles = {
     display: 'flex', gap: '14px', alignItems: 'flex-start',
     background: 'var(--bg-card)', border: '1px solid var(--border-color)',
     borderRadius: '12px', padding: '18px', marginTop: '20px',
+  },
+  bulkBar: {
+    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+    background: 'rgba(0,255,157,0.06)', border: '1px solid rgba(0,255,157,0.2)',
+    borderRadius: '10px', padding: '10px 16px', marginBottom: '16px',
+    flexWrap: 'wrap', gap: '10px',
+    animation: 'fadeInUp 0.2s ease',
+  },
+  bulkBarLeft: {
+    display: 'flex', alignItems: 'center', gap: '10px',
+    color: 'var(--accent-green)', fontSize: '0.85rem',
+  },
+  checkboxBtn: {
+    background: 'none', border: 'none', cursor: 'pointer',
+    padding: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+    borderRadius: '4px', transition: 'background 0.15s',
+  },
+  bulkEditHeader: {
+    display: 'flex', alignItems: 'center', gap: '12px',
+    padding: '8px 4px', borderBottom: '1px solid var(--border-color)',
+    fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-muted)',
+    textTransform: 'uppercase', letterSpacing: '0.08em',
+  },
+  bulkEditRow: {
+    display: 'flex', alignItems: 'center', gap: '12px',
+    padding: '10px 4px', borderBottom: '1px solid rgba(255,255,255,0.04)',
+  },
+  inlineInput: {
+    padding: '6px 10px', fontSize: '0.85rem',
+    width: '100px', fontFamily: 'var(--font-mono)',
+  },
+  brokerGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(5, 1fr)',
+    gap: '8px',
+  },
+  brokerBtn: {
+    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px',
+    padding: '10px 6px',
+    border: '1px solid var(--border-color)',
+    borderRadius: '10px',
+    background: 'var(--bg-surface)',
+    color: 'var(--text-secondary)',
+    cursor: 'pointer',
+    transition: 'all 0.2s',
+    fontSize: '0.75rem',
+  },
+  brokerBtnActive: {
+    border: '1px solid var(--accent-green)',
+    background: 'var(--accent-green-dim)',
+    color: 'var(--accent-green)',
   },
 }

@@ -42,13 +42,27 @@ export const addHolding = (ticker, quantity, avg_buy_price) =>
   api.post('/portfolio', { ticker, quantity, avg_buy_price }).then((r) => r.data)
 
 export const deleteHolding = (ticker) =>
-  api.delete(`/portfolio/${ticker}`).then((r) => r.data)
+  api.delete(`/portfolio/${encodeURIComponent(ticker)}`).then((r) => r.data)
 
+// Generic CSV import (other/unlisted brokers — needs real symbol column)
 export const importCsvPortfolio = (csvText) =>
   api.post('/portfolio/import-csv', { csv_text: csvText }).then((r) => r.data)
 
+// Groww CSV (recommended — resolves ticker via ISIN)
+export const importGrowwCsv = (csvText) =>
+  api.post('/portfolio/import-groww-csv', { csv_text: csvText }).then((r) => r.data)
+
+// Groww API token (alternative — no file needed)
 export const importGrowwPortfolio = (growwApiToken) =>
   api.post('/portfolio/import-groww', { groww_api_token: growwApiToken }).then((r) => r.data)
+
+// Zerodha / Kite (XLSX — has direct Symbol column)
+export const importZerodha = (fileBase64) =>
+  api.post('/portfolio/import-zerodha', { file_base64: fileBase64 }).then((r) => r.data)
+
+// INDmoney (PDF — resolves ticker via ISIN)
+export const importIndmoney = (fileBase64) =>
+  api.post('/portfolio/import-indmoney', { file_base64: fileBase64 }).then((r) => r.data)
 
 // ── Wishlist ──────────────────────────────────────────────────
 export const getWishlist = () =>
