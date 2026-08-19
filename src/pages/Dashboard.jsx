@@ -66,10 +66,10 @@ export default function Dashboard() {
   }).length
 
   return (
-    <div style={styles.page}>
+    <div style={styles.page} className="dashboard-page">
       <div style={styles.container}>
         {/* ── Welcome Header ── */}
-        <div style={styles.welcomeRow}>
+        <div style={styles.welcomeRow} className="welcome-row">
           <div>
             <div className="section-heading">Dashboard</div>
             <h1 style={{ fontFamily: 'var(--font-mono)', fontSize: '1.8rem', marginTop: '6px' }}>
@@ -119,7 +119,7 @@ export default function Dashboard() {
           />
         </div>
 
-        <div style={styles.mainGrid}>
+        <div style={styles.mainGrid} className="dashboard-main-grid">
           {/* ── LEFT column ── */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             {/* Quick Analyze */}
@@ -128,7 +128,7 @@ export default function Dashboard() {
               <h2 style={{ fontFamily: 'var(--font-mono)', fontSize: '1.1rem', margin: '8px 0 16px' }}>
                 Analyze any NSE stock
               </h2>
-              <form onSubmit={handleQuickAnalyze} style={{ display: 'flex', gap: '12px' }}>
+              <form onSubmit={handleQuickAnalyze} style={{ display: 'flex', gap: '12px' }} className="quick-analyze-form">
                 <div style={{ flex: 1 }}>
                   <StockSearch
                     id="quick-ticker-input"
@@ -426,6 +426,7 @@ const styles = {
     display: 'grid',
     gridTemplateColumns: '1fr 1fr',
     gap: '24px',
+    // Responsive override via CSS class .dashboard-main-grid
   },
   quickResult: {
     marginTop: '20px',
@@ -470,7 +471,4 @@ const styles = {
   },
 }
 
-// Responsive grid fix
-const style = document.createElement('style')
-style.textContent = `@media (max-width: 768px) { .dashboard-grid { grid-template-columns: 1fr !important; } }`
-document.head.appendChild(style)
+// Responsive layout is handled via CSS classes in index.css

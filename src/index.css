@@ -409,6 +409,11 @@ a:hover { opacity: 0.8; }
 .animate-float-slow  { animation: float-slow 6s ease-in-out infinite; }
 .animate-neon-pulse  { animation: neon-pulse 2s ease-in-out infinite; }
 
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
 /* ---------- Live Indicator Dot ---------- */
 .live-dot {
   position: relative;
@@ -761,8 +766,16 @@ a:hover { opacity: 0.8; }
 
 /* ============================================================
    RESPONSIVE — Mobile First
-   Breakpoints: 768px (tablet), 480px (phone), 360px (small)
+   Breakpoints: 1024px (large tablet), 768px (tablet/landscape), 480px (phone), 360px (small)
    ============================================================ */
+
+/* ---------- 1024px and below (tablet landscape) ---------- */
+@media (max-width: 1024px) {
+  /* Dashboard main 2-col grid */
+  .dashboard-main-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
 
 /* ---------- 768px and below (tablet / landscape phone) ---------- */
 @media (max-width: 768px) {
@@ -774,8 +787,25 @@ a:hover { opacity: 0.8; }
   .grid-2        { grid-template-columns: 1fr !important; }
   .grid-stats    { grid-template-columns: repeat(2, 1fr) !important; }
 
+  /* Dashboard main grid → single column */
+  .dashboard-main-grid {
+    grid-template-columns: 1fr !important;
+    gap: 16px !important;
+  }
+
   /* Pages: reduce padding */
-  .page-pad      { padding: 20px 16px !important; }
+  .page-pad { padding: 20px 16px !important; }
+
+  /* All pages: reduce inline padding */
+  .dashboard-page,
+  .portfolio-page,
+  .settings-page,
+  .wishlist-page,
+  .notifications-page,
+  .verdict-page,
+  .decision-log-page {
+    padding: 20px 16px !important;
+  }
 
   /* Navbar: show hamburger, hide desktop nav links */
   .nav-desktop-links { display: none !important; }
@@ -798,7 +828,7 @@ a:hover { opacity: 0.8; }
   /* Cards: full width */
   .glass-card    { border-radius: var(--radius-sm) !important; }
 
-  /* Modal: full screen on mobile */
+  /* Modal: bottom sheet on mobile */
   .modal-box {
     max-width: 100% !important;
     margin: 0 !important;
@@ -825,14 +855,58 @@ a:hover { opacity: 0.8; }
 
   /* Buttons: full width on mobile where needed */
   .btn-mobile-full { width: 100% !important; justify-content: center !important; }
+
+  /* Quick-analysis form: stack vertically */
+  .quick-analyze-form {
+    flex-direction: column !important;
+  }
+  .quick-analyze-form .btn {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  /* Portfolio broker grid → 3 columns */
+  .broker-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+
+  /* Stat card padding */
+  .stat-card {
+    padding: 16px !important;
+  }
+  .stat-card .stat-value {
+    font-size: 1.6rem !important;
+  }
+
+  /* Welcome row */
+  .welcome-row {
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+  .welcome-row > div:last-child {
+    align-self: flex-start !important;
+  }
+
+  /* Portfolio table: reduce cell padding */
+  .portfolio-table th,
+  .portfolio-table td {
+    padding: 10px 8px !important;
+    font-size: 0.78rem !important;
+  }
+
+  /* Wishlist add form grid: single col */
+  .wishlist-add-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 
-/* ---------- 480px and below (phone) ---------- */
+/* ---------- 480px and below (phone portrait) ---------- */
 @media (max-width: 480px) {
   /* Typography */
   h1 { font-size: 1.5rem !important; }
+  h2 { font-size: 1.1rem !important; }
 
-  /* Stats grid: 2-col → 1 row of 2 */
+  /* Stats grid stays 2 col */
   .grid-stats { grid-template-columns: repeat(2, 1fr) !important; gap: 10px !important; }
 
   /* Reduce button padding */
@@ -840,11 +914,21 @@ a:hover { opacity: 0.8; }
   .btn-sm { padding: 7px 12px !important; font-size: 0.7rem !important; }
   .btn-lg { padding: 14px 24px !important; font-size: 0.88rem !important; }
 
-  /* Form inputs */
-  .form-input { font-size: 16px !important; } /* prevents iOS zoom on focus */
+  /* Form inputs — prevent iOS zoom */
+  .form-input,
+  .form-select { font-size: 16px !important; }
 
   /* Reduce page padding */
   .page-pad { padding: 16px 12px !important; }
+  .dashboard-page,
+  .portfolio-page,
+  .settings-page,
+  .wishlist-page,
+  .notifications-page,
+  .verdict-page,
+  .decision-log-page {
+    padding: 16px 12px !important;
+  }
 
   /* Hide status bar index tickers on tiny screens */
   .status-bar-tickers { display: none !important; }
@@ -857,12 +941,109 @@ a:hover { opacity: 0.8; }
 
   /* Section headings */
   .section-heading { font-size: 0.65rem !important; }
+
+  /* Portfolio broker grid → 2 columns */
+  .broker-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  /* Holdings row: wrap tightly */
+  .holding-row {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+  }
+
+  /* Notification filter pills: allow scroll */
+  .filter-pills-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    flex-wrap: nowrap !important;
+    padding-bottom: 4px !important;
+  }
+
+  /* Modal footer: stack buttons */
+  .modal-footer {
+    flex-direction: column-reverse !important;
+  }
+  .modal-footer .btn {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  /* Stat card compact */
+  .stat-card {
+    padding: 14px !important;
+    gap: 6px !important;
+  }
+  .stat-card .stat-value {
+    font-size: 1.4rem !important;
+  }
+  .stat-card .stat-label {
+    font-size: 0.65rem !important;
+  }
+
+  /* Verdict/analysis page padding */
+  .verdict-page { padding: 16px 12px !important; }
+
+  /* Decision log table: hide less important columns */
+  .decision-log-col-hide { display: none !important; }
 }
 
 /* ---------- 360px and below (very small phones) ---------- */
 @media (max-width: 360px) {
   .grid-stats { grid-template-columns: 1fr !important; }
   h1 { font-size: 1.3rem !important; }
+
+  .broker-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .stat-card {
+    padding: 12px !important;
+  }
+  .stat-card .stat-value {
+    font-size: 1.2rem !important;
+  }
+}
+
+/* ---------- Landscape phone orientation ---------- */
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Reduce nav height impact */
+  .dashboard-page,
+  .portfolio-page,
+  .settings-page,
+  .wishlist-page,
+  .notifications-page {
+    padding: 12px 16px !important;
+  }
+
+  /* Stat cards: single row horizontal scroll */
+  .grid-stats {
+    grid-template-columns: repeat(4, minmax(120px, 1fr)) !important;
+    overflow-x: auto !important;
+  }
+
+  /* Modal: smaller max height in landscape */
+  .modal-box {
+    max-height: 85vh !important;
+  }
+
+  /* Chat: reduced height */
+  .chat-page-height {
+    height: calc(100dvh - 80px) !important;
+  }
+}
+
+/* ---------- iOS safe area insets (notch / Dynamic Island) ---------- */
+@supports (padding: max(0px)) {
+  .modal-box {
+    padding-bottom: max(24px, env(safe-area-inset-bottom)) !important;
+  }
+  nav {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
 }
 
 /* ---------- Slide-up animation for bottom-sheet modal ---------- */

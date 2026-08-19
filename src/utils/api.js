@@ -97,4 +97,33 @@ export const runPortfolioCheck = (cronSecret, force = false) =>
 export const checkHealth = () =>
   api.get('/health').then((r) => r.data)
 
+// ── Batch Stock Prices (CMP) ──────────────────────────────────
+// Calls the backend /prices endpoint which uses yfinance.
+// Returns: { TICKER: { price, prev_close, change_pct } }
+export const getStockPrices = (tickers) =>
+  api.post('/prices', { tickers }).then((r) => r.data).catch(() => ({}))
+
+// Fallback: Yahoo Finance via proxy (/yf-proxy → query2.finance.yahoo.com)
+// Proxy configured in vite.config.js (dev) and vercel.json (production).
+// This avoids CORS — the server makes the request, not the browser.
+export const getYahooPrice = async (ticker) => {
+  try {
+    const sym = encodeURIComponent(`${ticker}.NS`)
+    // Use relative /yf-proxy path — proxied by Vite dev server or Vercel rewrites
+    const url = `/yf-proxy/v8/finance/chart/${sym}?interval=1d&range=2d`
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const json = await res.json()
+    const meta = json?.chart?.result?.[0]?.meta
+    if (!meta) return null
+    const price = parseFloat((meta.regularMarketPrice ?? 0).toFixed(2))
+    const prev  = parseFloat((meta.chartPreviousClose ?? meta.regularMarketPrice ?? 0).toFixed(2))
+    const change_pct = prev ? parseFloat((((price - prev) / prev) * 100).toFixed(2)) : 0
+    if (!price) return null
+    return { price, prev_close: prev, change_pct }
+  } catch {
+    return null
+  }
+}
+
 export default api

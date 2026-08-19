@@ -23,7 +23,7 @@ export default function NotificationsPage() {
   }
 
   return (
-    <div style={styles.page}>
+    <div style={styles.page} className="notifications-page">
       <div style={styles.container}>
         {/* Header */}
         <div style={styles.header}>
@@ -56,7 +56,7 @@ export default function NotificationsPage() {
         {/* Filters & Search */}
         <div style={styles.filterRow}>
           {/* Signal type filter */}
-          <div style={styles.filterPills}>
+          <div style={styles.filterPills} className="filter-pills-wrap">
             {FILTERS.map((f) => (
               <button
                 key={f}

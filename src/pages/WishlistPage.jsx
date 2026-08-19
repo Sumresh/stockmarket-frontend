@@ -93,7 +93,7 @@ export default function WishlistPage() {
   )
 
   return (
-    <div style={styles.page} className="page-pad">
+    <div style={styles.page} className="wishlist-page">
       <div style={styles.container}>
         {/* Header */}
         <div style={styles.header}>

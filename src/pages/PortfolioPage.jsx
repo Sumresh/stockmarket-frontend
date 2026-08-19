@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx'
 import { Plus, Trash2, RefreshCw, Play, X, Check, Upload, FileText, AlertTriangle, Edit, CheckSquare, Square, Minus, Pencil, Save } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
-import { getPortfolio, addHolding, deleteHolding, runPortfolioCheck, importCsvPortfolio, importGrowwCsv, importGrowwPortfolio, importZerodha, importIndmoney } from '../utils/api'
+import { getPortfolio, addHolding, deleteHolding, runPortfolioCheck, importCsvPortfolio, importGrowwCsv, importGrowwPortfolio, importZerodha, importIndmoney, getStockPrices, getYahooPrice } from '../utils/api'
 import Modal from '../components/Modal'
 import SignalBadge from '../components/SignalBadge'
 import StockSearch from '../components/StockSearch'
@@ -43,6 +43,10 @@ export default function PortfolioPage() {
   const [editingRow, setEditingRow] = useState(null) // ticker being edited inline
   const [editValues, setEditValues] = useState({ quantity: '', avg_buy_price: '' })
 
+  // Live market prices: { TICKER: { price, prev_close, change_pct } }
+  const [prices, setPrices] = useState({})
+  const [loadingPrices, setLoadingPrices] = useState(false)
+
   useEffect(() => { fetchHoldings() }, [])
 
   // Read from backend API (sends X-User-Id automatically)
@@ -50,12 +54,42 @@ export default function PortfolioPage() {
     setLoading(true)
     try {
       const res = await getPortfolio()
-      setHoldings(res.holdings || [])
+      const loaded = res.holdings || []
+      setHoldings(loaded)
+      // Fetch prices after holdings load
+      if (loaded.length > 0) {
+        fetchPrices(loaded.map((h) => h.ticker))
+      }
     } catch {
       showToast('Cannot load portfolio. Check backend connection.', 'error')
     } finally {
       setLoading(false)
     }
+  }
+
+  const fetchPrices = async (tickers) => {
+    if (!tickers || tickers.length === 0) return
+    setLoadingPrices(true)
+    try {
+      // Try backend /prices endpoint first (fastest)
+      const data = await getStockPrices(tickers)
+      if (data && Object.keys(data).length > 0) {
+        setPrices(data)
+        setLoadingPrices(false)
+        return
+      }
+    } catch { /* fall through to Yahoo */ }
+
+    // Fallback: Yahoo Finance per-ticker (CORS-friendly)
+    const result = {}
+    await Promise.allSettled(
+      tickers.map(async (t) => {
+        const d = await getYahooPrice(t)
+        if (d) result[t] = d
+      })
+    )
+    setPrices(result)
+    setLoadingPrices(false)
   }
 
   const handleAddHolding = async (e) => {
@@ -402,7 +436,7 @@ export default function PortfolioPage() {
   const displayResults = runResult?._flatResults || []
 
   return (
-    <div style={styles.page}>
+    <div style={styles.page} className="portfolio-page">
       <div style={styles.container}>
         {/* Header */}
         <div style={styles.header}>
@@ -471,7 +505,7 @@ export default function PortfolioPage() {
             {/* Broker Dropdown */}
             <div style={{ marginBottom: '16px' }}>
               <label className="form-label" style={{ marginBottom: '6px', display: 'block' }}>Select your broker</label>
-              <div style={styles.brokerGrid}>
+              <div style={styles.brokerGrid} className="broker-grid">
                 {[
                   { value: 'groww-csv', label: 'Groww', sub: 'CSV export', icon: '📄' },
                   { value: 'groww-api', label: 'Groww', sub: 'API token', icon: '🔑' },
@@ -636,6 +670,11 @@ export default function PortfolioPage() {
 
         {/* Holdings Table */}
         <div className="glass-card" style={{ overflow: 'hidden' }}>
+          {/* Summary bar — only shown when we have prices */}
+          {!loading && holdings.length > 0 && (
+            <PortfolioSummary holdings={holdings} prices={prices} loadingPrices={loadingPrices} onRefreshPrices={() => fetchPrices(holdings.map((h) => h.ticker))} />
+          )}
+
           {loading ? (
             <div style={{ padding: '40px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {[1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: '52px', borderRadius: '8px' }} />)}
@@ -659,8 +698,8 @@ export default function PortfolioPage() {
               </div>
             </div>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="data-table">
+            <div style={{ overflowX: 'auto' }} className="data-table-wrap">
+              <table className="data-table portfolio-table">
                 <thead>
                   <tr>
                     <th style={{ width: '40px', textAlign: 'center' }}>
@@ -679,9 +718,20 @@ export default function PortfolioPage() {
                       </button>
                     </th>
                     <th>Ticker</th>
-                    <th>Quantity</th>
-                    <th>Avg Buy Price</th>
+                    <th>Qty</th>
+                    <th>Avg Buy</th>
                     <th>Investment</th>
+                    <th>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        CMP
+                        {loadingPrices && (
+                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--accent-green)', display: 'inline-block', animation: 'pulse-ring 1.5s ease-out infinite' }} />
+                        )}
+                      </span>
+                    </th>
+                    <th>Change</th>
+                    <th>P&amp;L</th>
+                    <th>Cur. Value</th>
                     <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
@@ -690,8 +740,17 @@ export default function PortfolioPage() {
                     const isEditing = editingRow === h.ticker
                     const displayQty = isEditing ? editValues.quantity : h.quantity
                     const displayPrice = isEditing ? editValues.avg_buy_price : h.avg_buy_price
-                    const investment = (parseFloat(displayQty || 0) * parseFloat(displayPrice || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 })
+                    const investment = parseFloat(displayQty || 0) * parseFloat(displayPrice || 0)
                     const isSelected = selected.has(h.ticker)
+
+                    // Live price data
+                    const priceData = prices[h.ticker]
+                    const cmp = priceData?.price
+                    const changePct = priceData?.change_pct
+                    const currentValue = cmp ? cmp * parseFloat(h.quantity || 0) : null
+                    const pnl = currentValue !== null ? currentValue - investment : null
+                    const pnlPct = investment > 0 && pnl !== null ? (pnl / investment) * 100 : null
+
                     return (
                       <tr
                         key={h.ticker}
@@ -748,7 +807,75 @@ export default function PortfolioPage() {
                             <span style={{ fontFamily: 'var(--font-mono)' }}>₹{h.avg_buy_price}</span>
                           )}
                         </td>
-                        <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>₹{investment}</td>
+                        <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                          ₹{investment.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                        </td>
+
+                        {/* CMP */}
+                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: '700' }}>
+                          {loadingPrices && !cmp ? (
+                            <div className="skeleton" style={{ height: '16px', width: '60px', borderRadius: '4px' }} />
+                          ) : cmp ? (
+                            <span style={{ color: 'var(--text-primary)' }}>₹{cmp.toLocaleString('en-IN')}</span>
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>—</span>
+                          )}
+                        </td>
+
+                        {/* Daily Change % */}
+                        <td>
+                          {loadingPrices && changePct === undefined ? (
+                            <div className="skeleton" style={{ height: '16px', width: '50px', borderRadius: '4px' }} />
+                          ) : changePct !== undefined && changePct !== null ? (
+                            <span style={{
+                              fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '0.82rem',
+                              color: changePct >= 0 ? 'var(--accent-green)' : 'var(--accent-red)',
+                            }}>
+                              {changePct >= 0 ? '▲' : '▼'} {Math.abs(changePct).toFixed(2)}%
+                            </span>
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>—</span>
+                          )}
+                        </td>
+
+                        {/* Unrealized P&L */}
+                        <td>
+                          {loadingPrices && pnl === null ? (
+                            <div className="skeleton" style={{ height: '16px', width: '70px', borderRadius: '4px' }} />
+                          ) : pnl !== null ? (
+                            <div>
+                              <div style={{
+                                fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '0.85rem',
+                                color: pnl >= 0 ? 'var(--accent-green)' : 'var(--accent-red)',
+                              }}>
+                                {pnl >= 0 ? '+' : ''}₹{Math.abs(pnl).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                              </div>
+                              {pnlPct !== null && (
+                                <div style={{
+                                  fontSize: '0.7rem', fontFamily: 'var(--font-mono)',
+                                  color: pnlPct >= 0 ? 'var(--accent-green)' : 'var(--accent-red)',
+                                  opacity: 0.8,
+                                }}>
+                                  {pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>—</span>
+                          )}
+                        </td>
+
+                        {/* Current Value */}
+                        <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', fontWeight: '600' }}>
+                          {loadingPrices && currentValue === null ? (
+                            <div className="skeleton" style={{ height: '16px', width: '65px', borderRadius: '4px' }} />
+                          ) : currentValue !== null ? (
+                            `₹${currentValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>—</span>
+                          )}
+                        </td>
+
                         <td>
                           <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                             {isEditing ? (
@@ -962,6 +1089,98 @@ export default function PortfolioPage() {
       </Modal>
     </div>
   )
+}
+
+// ── Portfolio Summary Bar ─────────────────────────────────────────────────────
+function PortfolioSummary({ holdings, prices, loadingPrices, onRefreshPrices }) {
+  const totalInvested = holdings.reduce((sum, h) => sum + h.quantity * h.avg_buy_price, 0)
+
+  const pricedHoldings = holdings.filter((h) => prices[h.ticker]?.price)
+  const totalCurrentValue = pricedHoldings.reduce((sum, h) => sum + prices[h.ticker].price * h.quantity, 0)
+  const totalPnl = pricedHoldings.length > 0 ? totalCurrentValue - totalInvested : null
+  const totalPnlPct = totalInvested > 0 && totalPnl !== null ? (totalPnl / totalInvested) * 100 : null
+
+  const hasPrices = pricedHoldings.length > 0
+
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0',
+      padding: '14px 20px',
+      borderBottom: '1px solid var(--border-color)',
+      background: 'var(--bg-surface)',
+    }}>
+      <SummaryItem label="Invested" value={`₹${totalInvested.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`} />
+      <SummaryDivider />
+      <SummaryItem
+        label="Current Value"
+        value={loadingPrices && !hasPrices ? '…' : hasPrices ? `₹${totalCurrentValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '—'}
+        loading={loadingPrices && !hasPrices}
+      />
+      <SummaryDivider />
+      <SummaryItem
+        label="Total P&L"
+        value={
+          loadingPrices && totalPnl === null ? '…' :
+          totalPnl !== null ? `${totalPnl >= 0 ? '+' : ''}₹${Math.abs(totalPnl).toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '—'
+        }
+        sub={totalPnlPct !== null ? `${totalPnlPct >= 0 ? '+' : ''}${totalPnlPct.toFixed(2)}%` : null}
+        color={totalPnl !== null ? (totalPnl >= 0 ? 'var(--accent-green)' : 'var(--accent-red)') : undefined}
+        loading={loadingPrices && totalPnl === null}
+      />
+      <SummaryDivider />
+      <SummaryItem
+        label="Priced"
+        value={`${pricedHoldings.length}/${holdings.length}`}
+        loading={loadingPrices}
+      />
+
+      {/* Refresh prices button */}
+      <button
+        onClick={onRefreshPrices}
+        disabled={loadingPrices}
+        style={{
+          marginLeft: 'auto', background: 'none', border: '1px solid var(--border-color)',
+          borderRadius: '8px', padding: '6px 12px', cursor: loadingPrices ? 'not-allowed' : 'pointer',
+          color: 'var(--accent-green)', fontSize: '0.72rem', fontFamily: 'var(--font-mono)',
+          fontWeight: '700', display: 'flex', alignItems: 'center', gap: '5px',
+          opacity: loadingPrices ? 0.5 : 1, transition: 'all 0.2s',
+          letterSpacing: '0.05em',
+        }}
+        title="Refresh live prices"
+      >
+        <span style={{ display: 'inline-block', animation: loadingPrices ? 'spin 1s linear infinite' : 'none' }}>⟳</span>
+        {loadingPrices ? 'LOADING...' : 'REFRESH'}
+      </button>
+    </div>
+  )
+}
+
+function SummaryItem({ label, value, sub, color, loading }) {
+  return (
+    <div style={{ padding: '4px 16px', minWidth: '110px' }}>
+      <div style={{ fontSize: '0.62rem', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '3px' }}>
+        {label}
+      </div>
+      {loading ? (
+        <div className="skeleton" style={{ height: '18px', width: '80px', borderRadius: '4px' }} />
+      ) : (
+        <>
+          <div style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '0.95rem', color: color || 'var(--text-primary)' }}>
+            {value}
+          </div>
+          {sub && (
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: color || 'var(--text-muted)', opacity: 0.85, marginTop: '1px' }}>
+              {sub}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function SummaryDivider() {
+  return <div style={{ width: '1px', height: '36px', background: 'var(--border-color)', flexShrink: 0 }} />
 }
 
 const styles = {

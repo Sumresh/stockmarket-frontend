@@ -135,7 +135,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div style={styles.page} className="page-pad">
+    <div style={styles.page} className="settings-page">
       <div style={styles.container}>
         {/* Header */}
         <div style={{ marginBottom: '28px' }}>
