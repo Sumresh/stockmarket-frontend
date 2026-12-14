@@ -114,7 +114,7 @@ export default function StockSearch({
               key={stock.symbol + stock.isin}
               style={{
                 ...styles.item,
-                background: i === highlighted ? 'rgba(0,255,157,0.1)' : 'transparent',
+                background: i === highlighted ? 'rgba(52,211,153,0.1)' : 'transparent',
               }}
               onMouseEnter={() => setHighlighted(i)}
               onMouseDown={(e) => {

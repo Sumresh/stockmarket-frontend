@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { Plus, Trash2, RefreshCw, Play, X, Check, Upload, FileText, AlertTriangle, Edit, CheckSquare, Square, Minus, Pencil, Save } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
-import { getPortfolio, addHolding, deleteHolding, runPortfolioCheck, importCsvPortfolio, importGrowwCsv, importGrowwPortfolio, importZerodha, importIndmoney, getStockPrices, getYahooPrice } from '../utils/api'
+import { getPortfolio, addHolding, deleteHolding, runMyCheck, importCsvPortfolio, importGrowwCsv, importGrowwPortfolio, importZerodha, importIndmoney, getStockPrices, getYahooPrice } from '../utils/api'
 import Modal from '../components/Modal'
 import SignalBadge from '../components/SignalBadge'
 import StockSearch from '../components/StockSearch'
@@ -268,54 +269,26 @@ export default function PortfolioPage() {
   }
 
   const handleRunCheck = async () => {
-    // Default to "Chennai" for testing — no more prompt needed
-    const secret = user?.cronSecret || 'Chennai'
     setRunning(true)
     setRunResult(null)
     try {
-      const res = await runPortfolioCheck(secret, true)
+      const res = await runMyCheck()
       setRunResult(res)
-
-      // The new backend returns { status, results: { [user_id]: [...] } }
-      // Flatten results for display
-      const allResults = []
-      if (res.results && typeof res.results === 'object') {
-        Object.values(res.results).forEach((userResults) => {
-          if (Array.isArray(userResults)) {
-            allResults.push(...userResults)
-          }
-        })
+      const alerts = res.checked.filter((r) => r.alert_type && !r.suppressed)
+      res.checked.forEach((r) => r.verdict && addNotification({
+        type: r.action || r.verdict, ticker: r.ticker, source: 'run-check',
+        message: `${r.verdict} · score ${Math.round(r.score)}${r.alert_type ? ` · ${r.alert_type.replace(/_/g, ' ').toLowerCase()}` : ''}`,
+      }))
+      if (res.alerts_sent > 0) {
+        alerts.forEach((r) => addEmailAlert({ type: r.action, ticker: r.ticker, channel: 'email', message: `${r.alert_type} alert sent` }))
+        showToast(`Check complete — ${res.alerts_sent} alert${res.alerts_sent > 1 ? 's' : ''} sent to you.`, 'success')
+      } else if (res.delivery_error) {
+        showToast(`Alerts found but not delivered: ${res.delivery_error}`, 'error', 9000)
+      } else {
+        showToast(alerts.length ? 'Check complete.' : 'Check complete — nothing needs your attention right now.', 'success')
       }
-
-      const sentCount = allResults.filter((r) => r.action && r.action !== 'HOLD').length
-      showToast(
-        sentCount > 0
-          ? `Portfolio check done — ${sentCount} alert(s) triggered!`
-          : 'Portfolio check done — no signals triggered.',
-        'success'
-      )
-      allResults.forEach((r) => {
-        if (r.action) {
-          addNotification({
-            type: r.action,
-            ticker: r.ticker,
-            source: 'run-check',
-            message: `${r.action} signal for ${r.ticker}${r.alert_type ? ` — ${r.alert_type}` : ''}`,
-          })
-          if (r.action !== 'HOLD' || r.alert_type) {
-            addEmailAlert({
-              type: r.action,
-              ticker: r.ticker,
-              channel: user?.notifyChannel || 'email',
-              message: `${r.action} signal for ${r.ticker} sent via backend notifier`,
-            })
-          }
-        }
-      })
-      // Store flattened results for display
-      setRunResult({ ...res, _flatResults: allResults })
-    } catch {
-      showToast('Run check failed. Wrong CRON_SECRET or backend down.', 'error')
+    } catch (err) {
+      showToast(err.message, 'error')
     } finally {
       setRunning(false)
     }
@@ -433,7 +406,7 @@ export default function PortfolioPage() {
     }
   }
 
-  const displayResults = runResult?._flatResults || []
+  const displayResults = runResult?.checked || []
 
   return (
     <div style={styles.page} className="portfolio-page">
@@ -446,7 +419,7 @@ export default function PortfolioPage() {
               Your Holdings
             </h1>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '4px' }}>
-              Manage your NSE stock positions. The AI will monitor these every 15 min during market hours.
+              Your NSE positions with live P&L. Checked every 15 minutes during market hours.
             </p>
           </div>
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -454,7 +427,7 @@ export default function PortfolioPage() {
               <RefreshCw size={14} /> Refresh
             </button>
             <button className="btn btn-ghost btn-sm" onClick={handleRunCheck} disabled={running}>
-              <Play size={14} /> {running ? 'Running...' : 'Run Check'}
+              <Play size={14} /> {running ? 'Checking…' : 'Check now'}
             </button>
             <button className="btn btn-ghost btn-sm" onClick={() => setShowCsvImport(!showCsvImport)}>
               <Upload size={14} /> Import CSV
@@ -652,16 +625,33 @@ export default function PortfolioPage() {
         {runResult && (
           <div style={styles.runResultCard}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <h3 style={{ fontFamily: 'var(--font-mono)', fontSize: '1rem' }}>
-                ✅ Portfolio Check Results
-              </h3>
+              <div>
+                <h3 style={{ fontSize: '1rem' }}>Check results</h3>
+                <div style={{ fontSize: '0.78rem', color: runResult.delivery_error ? 'var(--accent-red)' : 'var(--text-muted)', marginTop: 2 }}>
+                  {runResult.delivery_error ? `Alerts not delivered — ${runResult.delivery_error}`
+                    : runResult.alerts_sent ? `${runResult.alerts_sent} alert(s) emailed to you`
+                    : 'No new alerts to send'}
+                </div>
+              </div>
               <button style={styles.closeBtn} onClick={() => setRunResult(null)}><X size={16} /></button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {displayResults.map((r) => (
-                <div key={r.ticker} style={styles.runResultRow}>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700' }}>{r.ticker}</span>
-                  {r.action ? <SignalBadge action={r.action} /> : <span style={{ color: 'var(--accent-red)', fontSize: '0.78rem' }}>{r.error}</span>}
+                <div key={`${r.source}-${r.ticker}`} style={styles.runResultRow}>
+                  <Link to={`/verdict/${r.ticker}`} style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)', minWidth: 110 }}>
+                    {r.ticker}{r.source === 'wishlist' && <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginLeft: 6 }}>watchlist</span>}
+                  </Link>
+                  {r.error ? <span style={{ color: 'var(--accent-red)', fontSize: '0.8rem' }}>{r.error}</span> : (
+                    <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>score {Math.round(r.score)}</span>
+                      {r.alert_type && (
+                        <span style={{ fontSize: '0.75rem', color: r.suppressed ? 'var(--text-muted)' : 'var(--accent-yellow)' }}>
+                          {r.alert_type.replace(/_/g, ' ').toLowerCase()}{r.suppressed ? ' (already sent today)' : r.notified ? ' · emailed' : ''}
+                        </span>
+                      )}
+                      <SignalBadge action={r.action || r.verdict} />
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -755,8 +745,8 @@ export default function PortfolioPage() {
                       <tr
                         key={h.ticker}
                         style={{
-                          ...(isSelected ? { background: 'rgba(0,255,157,0.04)' } : {}),
-                          ...(isEditing ? { background: 'rgba(0,255,157,0.06)', borderLeft: '3px solid var(--accent-green)' } : {}),
+                          ...(isSelected ? { background: 'rgba(52,211,153,0.04)' } : {}),
+                          ...(isEditing ? { background: 'rgba(52,211,153,0.06)', borderLeft: '3px solid var(--accent-green)' } : {}),
                         }}
                       >
                         <td style={{ textAlign: 'center' }}>
@@ -937,10 +927,9 @@ export default function PortfolioPage() {
           <div>
             <strong style={{ fontSize: '0.9rem' }}>Alert Delivery</strong>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: '2px' }}>
-              Signals are sent to: <strong style={{ color: 'var(--text-primary)' }}>{user?.email}</strong>
-              {user?.phone && <> &amp; <strong style={{ color: 'var(--text-primary)' }}>{user?.phone}</strong></>}
-              {' '}via <strong style={{ color: 'var(--accent-green)' }}>{(user?.notifyChannel || 'email').toUpperCase()}</strong>.
-              <a href="/settings" style={{ color: 'var(--accent-green)', marginLeft: '6px' }}>Change in Settings →</a>
+              During market hours we check these holdings every 15 minutes and email{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>{user?.email}</strong> when one needs attention.
+              <Link to="/settings" style={{ color: 'var(--accent-green)', marginLeft: '6px' }}>Alert settings & test email →</Link>
             </p>
           </div>
         </div>
@@ -1193,23 +1182,23 @@ const styles = {
   csvSection: {
     padding: '20px 24px',
     marginBottom: '20px',
-    border: '1px solid rgba(78,168,222,0.2)',
+    border: '1px solid rgba(96,165,250,0.2)',
   },
   csvResultSuccess: {
     display: 'flex', gap: '12px', alignItems: 'flex-start',
     marginTop: '16px', padding: '14px 16px',
-    background: 'var(--accent-green-dim)', border: '1px solid rgba(0,255,157,0.2)',
+    background: 'var(--accent-green-dim)', border: '1px solid rgba(52,211,153,0.2)',
     borderRadius: '10px',
   },
   csvResultError: {
     display: 'flex', gap: '12px', alignItems: 'flex-start',
     marginTop: '16px', padding: '14px 16px',
-    background: 'var(--accent-red-dim)', border: '1px solid rgba(255,77,109,0.2)',
+    background: 'var(--accent-red-dim)', border: '1px solid rgba(248,113,113,0.2)',
     borderRadius: '10px',
   },
   runResultCard: {
     background: 'var(--accent-green-dim)',
-    border: '1px solid rgba(0,255,157,0.25)',
+    border: '1px solid rgba(52,211,153,0.25)',
     borderRadius: '12px',
     padding: '20px',
     marginBottom: '24px',
@@ -1233,7 +1222,7 @@ const styles = {
   },
   bulkBar: {
     display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-    background: 'rgba(0,255,157,0.06)', border: '1px solid rgba(0,255,157,0.2)',
+    background: 'rgba(52,211,153,0.06)', border: '1px solid rgba(52,211,153,0.2)',
     borderRadius: '10px', padding: '10px 16px', marginBottom: '16px',
     flexWrap: 'wrap', gap: '10px',
     animation: 'fadeInUp 0.2s ease',

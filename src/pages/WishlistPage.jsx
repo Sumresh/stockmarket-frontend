@@ -1,341 +1,185 @@
-import { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Star, Plus, Trash2, Search, BarChart2, MessageSquare, Briefcase, RefreshCw, Target } from 'lucide-react'
-import { useAuth } from '../contexts/AuthContext'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Star, Plus, Trash2, Pencil, BellRing, Sparkles, AlertTriangle, LineChart, CheckCircle2 } from 'lucide-react'
+import { getWishlist, deleteWishlistItem, getStockPrices, getWishlistSuggestions } from '../utils/api'
 import { useNotifications } from '../contexts/NotificationContext'
-import { getWishlist as apiGetWishlist, addWishlistItem, deleteWishlistItem } from '../utils/api'
-import { getLocalWishlist, addLocalWishlist, removeLocalWishlist } from '../utils/wishlist'
 import StockSearch from '../components/StockSearch'
+import WatchModal from '../components/WatchModal'
+import PeersTable from '../components/PeersTable'
+import PriceChart from '../components/PriceChart'
+
+const inr = (v) => (v == null ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`)
+const ALERT_NAMES = { PRICE_BELOW: 'fall alert', PRICE_ABOVE: 'rise alert', PRICE_MOVE: 'move alert' }
 
 export default function WishlistPage() {
-  const { user } = useAuth()
   const { showToast } = useNotifications()
-  const navigate = useNavigate()
-
   const [items, setItems] = useState([])
+  const [supported, setSupported] = useState(true)
+  const [prices, setPrices] = useState({})
   const [loading, setLoading] = useState(true)
-  const [addTicker, setAddTicker] = useState('')
-  const [addTargetPrice, setAddTargetPrice] = useState('')
-  const [addNotes, setAddNotes] = useState('')
-  const [adding, setAdding] = useState(false)
-  const [search, setSearch] = useState('')
-  const [showAddForm, setShowAddForm] = useState(false)
+  const [modal, setModal] = useState(null)
+  const [q, setQ] = useState('')
+  const [expanded, setExpanded] = useState(null)
+  const [suggestions, setSuggestions] = useState(null)
 
-  useEffect(() => { loadWishlist() }, [user?.id])
-
-  const loadWishlist = async () => {
-    setLoading(true)
+  const load = useCallback(async () => {
     try {
-      if (user?.id) {
-        const data = await apiGetWishlist()
-        setItems(data.wishlist || [])
-      } else {
-        setItems(getLocalWishlist())
-      }
-    } catch {
-      setItems(getLocalWishlist())
+      const d = await getWishlist()
+      const list = d.wishlist || []
+      setItems(list)
+      setSupported(d.price_alerts_supported !== false)
+      if (list.length) setPrices(await getStockPrices(list.map((w) => w.ticker)))
+    } catch (e) {
+      showToast(e.message, 'error')
     } finally {
       setLoading(false)
     }
-  }
+  }, [showToast])
 
-  const handleAdd = async (e) => {
-    e.preventDefault()
-    const t = addTicker.trim().toUpperCase()
-    if (!t) return
-    if (items.find((i) => i.ticker === t)) {
-      showToast(`${t} is already in your wishlist.`, 'error'); return
-    }
-    setAdding(true)
+  const loadSuggestions = useCallback(() => {
+    getWishlistSuggestions().then((d) => setSuggestions(d.suggestions || [])).catch(() => setSuggestions([]))
+  }, [])
+
+  useEffect(() => { load(); loadSuggestions() }, [load, loadSuggestions])
+
+  const remove = async (ticker) => {
     try {
-      if (user?.id) {
-        const data = await addWishlistItem(
-          t,
-          addTargetPrice ? parseFloat(addTargetPrice) : null,
-          addNotes || null,
-        )
-        setItems((prev) => [data.item || data, ...prev])
-      } else {
-        setItems(addLocalWishlist(t))
-      }
-      showToast(`${t} added to wishlist ⭐`, 'success')
-      setAddTicker('')
-      setAddTargetPrice('')
-      setAddNotes('')
-      setShowAddForm(false)
-    } catch (err) {
-      if (err.message?.includes('unique') || err.response?.status === 409) {
-        showToast(`${t} is already in your wishlist.`, 'error')
-      } else {
-        showToast('Failed to add. Check connection.', 'error')
-      }
-    } finally {
-      setAdding(false)
-    }
+      await deleteWishlistItem(ticker)
+      setItems((xs) => xs.filter((w) => w.ticker !== ticker))
+      showToast(`${ticker} removed`, 'success')
+    } catch (e) { showToast(e.message, 'error') }
   }
 
-  const handleRemove = async (ticker) => {
-    try {
-      if (user?.id) {
-        await deleteWishlistItem(ticker)
-        setItems((prev) => prev.filter((i) => i.ticker !== ticker.toUpperCase()))
-      } else {
-        setItems(removeLocalWishlist(ticker))
-      }
-      showToast(`${ticker} removed from wishlist.`, 'success')
-    } catch {
-      showToast('Failed to remove.', 'error')
-    }
-  }
-
-  const filtered = items.filter((i) =>
-    !search || i.ticker.toLowerCase().includes(search.toLowerCase())
-  )
+  const onSaved = () => { load(); loadSuggestions() }
+  const watched = useMemo(() => new Set(items.map((w) => w.ticker)), [items])
 
   return (
-    <div style={styles.page} className="wishlist-page">
-      <div style={styles.container}>
-        {/* Header */}
-        <div style={styles.header}>
+    <div className="page">
+      <div className="page-container">
+        <div className="page-header">
           <div>
             <div className="section-heading">Watchlist</div>
-            <h1 style={{ fontFamily: 'var(--font-mono)', fontSize: '1.8rem', marginTop: '6px' }}>
-              <Star size={24} color="var(--accent-yellow)" style={{ marginRight: '10px', verticalAlign: 'middle' }} />
-              My Wishlist
-            </h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '4px' }}>
-              Track stocks you're interested in. Set target prices and get notified on entry opportunities.
-            </p>
+            <h1 className="page-title">Stocks you're watching</h1>
+            <p className="page-subtitle">Mark a price, set alert levels, and we'll email you when they're crossed.</p>
           </div>
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <button className="btn btn-ghost btn-sm" onClick={loadWishlist}>
-              <RefreshCw size={14} /> Refresh
-            </button>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddForm(!showAddForm)}>
-              <Plus size={14} /> Add Stock
-            </button>
+          <div style={{ width: 320, maxWidth: '100%' }}>
+            <StockSearch id="watch-add" value={q} onChange={setQ} placeholder="Add a stock…"
+              onSelect={(s) => { setQ(''); setModal({ ticker: s.symbol, price: null }) }} />
           </div>
         </div>
 
-        {/* Add Stock Form */}
-        {showAddForm && (
-          <form onSubmit={handleAdd} className="glass-card" style={styles.addForm}>
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-              <div className="form-group" style={{ flex: '1 1 160px', minWidth: '160px' }}>
-                <label className="form-label">NSE Ticker *</label>
-                <StockSearch
-                  id="wishlist-add-input"
-                  value={addTicker}
-                  onChange={(val) => setAddTicker(val.toUpperCase())}
-                  onSelect={(s) => setAddTicker(s.symbol)}
-                  placeholder="Search stocks..."
-                />
-              </div>
-              <div className="form-group" style={{ flex: '1 1 140px', minWidth: '140px' }}>
-                <label className="form-label">
-                  <Target size={11} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
-                  Target Price (₹)
-                </label>
-                <input
-                  type="number"
-                  className="form-input"
-                  placeholder="e.g. 3200"
-                  value={addTargetPrice}
-                  onChange={(e) => setAddTargetPrice(e.target.value)}
-                  min="0.01"
-                  step="any"
-                />
-              </div>
-              <div className="form-group" style={{ flex: '2 1 200px', minWidth: '200px' }}>
-                <label className="form-label">Notes</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. Watch for Q2 results"
-                  value={addNotes}
-                  onChange={(e) => setAddNotes(e.target.value)}
-                />
-              </div>
-              <button
-                id="wishlist-add-btn"
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={adding || !addTicker.trim()}
-                style={{ alignSelf: 'flex-end', marginBottom: '2px' }}
-              >
-                <Plus size={14} /> {adding ? 'Adding...' : 'Add'}
-              </button>
+        {!supported && (
+          <div className="callout callout-warn" style={{ marginBottom: 18 }}>
+            <AlertTriangle size={16} color="var(--accent-yellow)" style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>Price alerts need a one-time database update: run <code>supabase/schema.sql</code> in the Supabase SQL editor. Until then only the “falls to” level is saved.</span>
+          </div>
+        )}
+
+        <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+          {loading ? (
+            <div style={{ padding: 22, display: 'grid', gap: 10 }}>{[1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 54, borderRadius: 8 }} />)}</div>
+          ) : items.length === 0 ? (
+            <div className="empty-state">
+              <Star size={30} />
+              <div>Nothing on your watchlist yet. Search above, or open any stock and press “Watch & set alerts”.</div>
+              <Link to="/stock" className="btn btn-primary btn-sm"><Plus size={14} /> Explore stocks</Link>
             </div>
-          </form>
-        )}
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Stock</th>
+                    <th style={{ textAlign: 'right' }}>Price</th>
+                    <th style={{ textAlign: 'right' }}>Marked at</th>
+                    <th style={{ textAlign: 'right' }}>Since marked</th>
+                    <th>Alerts</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((w) => {
+                    const q2 = prices[w.ticker]
+                    const since = q2 && w.watch_price ? (q2.price / w.watch_price - 1) * 100 : null
+                    const open = expanded === w.ticker
+                    return [
+                      <tr key={w.ticker}>
+                        <td>
+                          <Link to={`/stock/${w.ticker}`} style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{w.ticker}</Link>
+                          {w.notes && <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.notes}</div>}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          {q2 ? <>
+                            <div>{inr(q2.price)}</div>
+                            <div className={q2.change_pct >= 0 ? 'positive' : 'negative'} style={{ fontSize: '0.74rem' }}>{q2.change_pct >= 0 ? '+' : ''}{q2.change_pct.toFixed(2)}% today</div>
+                          </> : '—'}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div>{inr(w.watch_price)}</div>
+                          {w.watched_at && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{new Date(w.watched_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div>}
+                        </td>
+                        <td style={{ textAlign: 'right' }} className={since == null ? '' : since >= 0 ? 'positive' : 'negative'}>
+                          {since == null ? '—' : `${since >= 0 ? '+' : ''}${since.toFixed(1)}%`}
+                        </td>
+                        <td><AlertChips w={w} price={q2?.price} /></td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <button className="btn btn-ghost btn-sm" title="Chart" onClick={() => setExpanded(open ? null : w.ticker)}><LineChart size={14} /></button>{' '}
+                          <button className="btn btn-ghost btn-sm" title="Edit alerts" onClick={() => setModal({ ticker: w.ticker, price: q2?.price, item: w })}><Pencil size={14} /></button>{' '}
+                          <button className="btn btn-ghost btn-sm" title="Remove" onClick={() => remove(w.ticker)}><Trash2 size={14} /></button>
+                        </td>
+                      </tr>,
+                      open && (
+                        <tr key={`${w.ticker}-chart`}>
+                          <td colSpan={6} style={{ background: 'var(--bg-surface)', padding: 18 }}>
+                            <PriceChart ticker={w.ticker} height={240} defaultRange="6M" refLines={[
+                              { y: w.watch_price, label: 'Marked', color: '#a5b1c2' },
+                              { y: w.target_price, label: 'Alert ↓', color: '#f87171' },
+                              { y: w.alert_above, label: 'Alert ↑', color: '#34d399' },
+                            ]} />
+                          </td>
+                        </tr>
+                      ),
+                    ]
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
 
-        {/* Search */}
-        {items.length > 4 && (
-          <div style={{ position: 'relative', marginBottom: '16px', maxWidth: '300px' }}>
-            <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input
-              type="text"
-              className="form-input"
-              style={{ paddingLeft: '36px', fontSize: '0.82rem' }}
-              placeholder="Search watchlist..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-        )}
-
-        {/* List */}
-        {loading ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="skeleton" style={{ height: '72px', borderRadius: '12px' }} />
-            ))}
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="glass-card" style={styles.empty}>
-            <Star size={40} color="var(--accent-yellow)" style={{ opacity: 0.4 }} />
-            <h3 style={{ fontFamily: 'var(--font-mono)', marginTop: '14px' }}>
-              {items.length === 0 ? 'Your wishlist is empty' : 'No results found'}
-            </h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '6px' }}>
-              {items.length === 0
-                ? 'Click "Add Stock" above to start tracking stocks you\'re interested in.'
-                : 'Try a different search term.'}
-            </p>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {filtered.map((item) => (
-              <WishlistCard
-                key={item.ticker}
-                item={item}
-                onRemove={handleRemove}
-              />
-            ))}
-          </div>
-        )}
-
-        {!user?.id && items.length > 0 && (
-          <div style={styles.loginPrompt}>
-            <span>⚠️ Your wishlist is saved locally.</span>
-            <Link to="/auth" style={{ color: 'var(--accent-green)', fontWeight: '600', fontSize: '0.82rem' }}>
-              Sign in to sync across devices →
-            </Link>
-          </div>
-        )}
+        {/* Suggestions */}
+        <div className="glass-card" style={{ padding: 20, marginTop: 22 }}>
+          <h3 style={{ fontSize: '1rem', marginBottom: 4 }}><Sparkles size={15} style={{ verticalAlign: '-2px', marginRight: 8, color: 'var(--accent-purple)' }} />Similar to what you watch</h3>
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+            Same-industry companies to the stocks on your watchlist and in your portfolio, so you can compare before buying.
+          </p>
+          {suggestions === null ? <div className="skeleton" style={{ height: 160, borderRadius: 10 }} />
+            : suggestions.length === 0 ? <div className="empty-state" style={{ padding: '20px 0' }}>Add a few stocks to see suggestions.</div>
+            : <PeersTable peers={suggestions} showSimilarTo watched={watched} onWatch={(p) => setModal({ ticker: p.symbol, price: p.price })} />}
+        </div>
       </div>
+
+      <WatchModal isOpen={!!modal} onClose={() => setModal(null)} ticker={modal?.ticker} currentPrice={modal?.price}
+        item={modal?.item} onSaved={onSaved} />
     </div>
   )
 }
 
-function WishlistCard({ item, onRemove }) {
-  const navigate = useNavigate()
-  const addedDate = item.created_at
-    ? new Date(item.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
-    : ''
-
+function AlertChips({ w, price }) {
+  const fired = new Set(w.price_alerts_fired || [])
+  const chips = []
+  const chip = (key, label, type, near) => chips.push(
+    <span key={key} className="alert-chip" data-state={fired.has(type) ? 'fired' : near ? 'near' : 'armed'}
+      title={fired.has(type) ? 'Sent — edit the alert to re-arm it' : near ? 'Within 3% of this level' : 'Armed'}>
+      {fired.has(type) ? <CheckCircle2 size={11} /> : <BellRing size={11} />} {label}
+    </span>,
+  )
+  const near = (lvl) => price && lvl && Math.abs(price / lvl - 1) < 0.03
+  if (w.target_price) chip('b', `↓ ${inr(w.target_price)}`, 'PRICE_BELOW', near(w.target_price))
+  if (w.alert_above) chip('a', `↑ ${inr(w.alert_above)}`, 'PRICE_ABOVE', near(w.alert_above))
+  if (w.alert_pct) chip('p', `±${w.alert_pct}%`, 'PRICE_MOVE', false)
+  if (!chips.length) return <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>BUY setups only</span>
   return (
-    <div style={cardStyles.card} className="glass-card">
-      <div style={cardStyles.left}>
-        <div style={cardStyles.ticker}>{item.ticker}</div>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {addedDate && (
-            <div style={cardStyles.date}>Added {addedDate}</div>
-          )}
-          {item.target_price && (
-            <div style={cardStyles.targetBadge}>
-              <Target size={10} /> Target: ₹{item.target_price}
-            </div>
-          )}
-        </div>
-        {item.notes && (
-          <div style={cardStyles.notes}>{item.notes}</div>
-        )}
-      </div>
-
-      <div style={cardStyles.actions}>
-        <button
-          className="btn btn-ghost btn-sm"
-          onClick={() => navigate(`/verdict/${item.ticker}`)}
-          title="Get AI analysis"
-        >
-          <BarChart2 size={13} /> Analyze
-        </button>
-        <button
-          className="btn btn-ghost btn-sm"
-          onClick={() => navigate(`/chat/${item.ticker}`)}
-          title="Chat with AI"
-        >
-          <MessageSquare size={13} />
-        </button>
-        <Link
-          to="/portfolio"
-          className="btn btn-ghost btn-sm"
-          title="Add to portfolio"
-        >
-          <Briefcase size={13} />
-        </Link>
-        <button
-          className="btn btn-danger btn-sm"
-          onClick={() => onRemove(item.ticker)}
-          title="Remove"
-        >
-          <Trash2 size={13} />
-        </button>
-      </div>
-    </div>
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} aria-label={[...fired].map((f) => ALERT_NAMES[f]).join(', ')}>{chips}</div>
   )
-}
-
-const cardStyles = {
-  card: {
-    padding: '16px 20px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: '12px',
-  },
-  left: { display: 'flex', flexDirection: 'column', gap: '4px' },
-  ticker: {
-    fontFamily: 'var(--font-mono)', fontWeight: '700',
-    fontSize: '1.1rem', color: 'var(--accent-green)',
-  },
-  date: { fontSize: '0.72rem', color: 'var(--text-muted)' },
-  targetBadge: {
-    display: 'inline-flex', alignItems: 'center', gap: '4px',
-    fontSize: '0.72rem', color: 'var(--accent-yellow)',
-    background: 'rgba(255,214,10,0.08)', border: '1px solid rgba(255,214,10,0.2)',
-    borderRadius: '100px', padding: '2px 10px',
-    fontFamily: 'var(--font-mono)', fontWeight: '600',
-  },
-  notes: {
-    fontSize: '0.78rem', color: 'var(--text-muted)',
-    fontStyle: 'italic', marginTop: '2px',
-  },
-  actions: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' },
-}
-
-const styles = {
-  page: { minHeight: 'calc(100vh - 90px)', padding: '32px 24px' },
-  container: { maxWidth: '900px', margin: '0 auto' },
-  header: {
-    display: 'flex', justifyContent: 'space-between',
-    alignItems: 'flex-start', marginBottom: '24px', flexWrap: 'wrap', gap: '16px',
-  },
-  addForm: {
-    padding: '20px 24px',
-    marginBottom: '20px',
-  },
-  empty: {
-    padding: '80px 40px', textAlign: 'center',
-    display: 'flex', flexDirection: 'column', alignItems: 'center',
-  },
-  loginPrompt: {
-    marginTop: '20px',
-    display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap',
-    background: 'var(--accent-yellow-dim)', border: '1px solid rgba(255,214,10,0.2)',
-    borderRadius: '10px', padding: '14px 18px',
-    fontSize: '0.82rem', color: 'var(--text-muted)',
-  },
 }

@@ -1,63 +1,59 @@
 import { createClient } from '@supabase/supabase-js'
 
-// ── Supabase Config ───────────────────────────────────────────
-const SUPABASE_URL = 'https://gsxexhhlqotqidkbrfoq.supabase.co'
-const SUPABASE_ANON_KEY = 'sb_publishable_2yFBwS1aXvPnmd0tcDG93w_vjTkjzua'
+// ── Supabase config ───────────────────────────────────────────
+// The publishable/anon key is designed to be public. Real protection comes
+// from Row Level Security on the database (see backend supabase/schema.sql)
+// and from the backend verifying the user's access token.
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://gsxexhhlqotqidkbrfoq.supabase.co'
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_2yFBwS1aXvPnmd0tcDG93w_vjTkjzua'
 
-// Deployed site URL — used as the redirect target for auth emails
-// Falls back to current origin so local dev still works
+// Where auth emails / Google should send users back to. Always the site the
+// user is actually on (localhost in dev, the Vercel domain in production) --
+// the old logic forced localhost back to production, which broke local testing.
+// Every origin used here must be listed in Supabase → Authentication →
+// URL Configuration → Redirect URLs.
 export const SITE_URL =
   import.meta.env.VITE_SITE_URL ||
-  (typeof window !== 'undefined' && window.location.origin !== 'http://localhost:3000'
-    ? window.location.origin
-    : 'https://niftybuddy.vercel.app')
+  (typeof window !== 'undefined' ? window.location.origin : 'https://niftybuddy.vercel.app')
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
-    // Tell Supabase JS where to redirect after email confirmation
+    flowType: 'pkce',          // OAuth returns ?code=… which is exchanged securely in the browser
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: true,
   },
 })
 
-// ── Auth Helpers ──────────────────────────────────────────────
+// ── Auth helpers ──────────────────────────────────────────────
 
-/** Register a new user with email/password + profile metadata */
 export const signUp = (email, password, metadata) =>
   supabase.auth.signUp({
     email,
     password,
-    options: {
-      data: metadata,                    // name, phone, notifyChannel in user_metadata
-      emailRedirectTo: `${SITE_URL}/`,   // after clicking confirmation link → go to NiftyBuddy
-    },
+    options: { data: metadata, emailRedirectTo: `${SITE_URL}/auth/callback` },
   })
 
-/** Sign in with email + password */
 export const signIn = (email, password) =>
   supabase.auth.signInWithPassword({ email, password })
 
-/** Sign in with Google OAuth (free, no rate limits) */
-export const signInWithGoogle = () =>
+/** Google sign-in. `next` is where to land after a successful login. */
+export const signInWithGoogle = (next = '/dashboard') =>
   supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: `${SITE_URL}/dashboard`,   // after Google auth → go straight to dashboard
-      queryParams: {
-        access_type: 'offline',
-        prompt: 'select_account',            // always show account picker
-      },
+      redirectTo: `${SITE_URL}/auth/callback?next=${encodeURIComponent(next)}`,
+      queryParams: { prompt: 'select_account' },
     },
   })
 
-/** Sign out current session */
+export const sendPasswordReset = (email) =>
+  supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${SITE_URL}/auth/callback?next=${encodeURIComponent('/auth?mode=reset')}`,
+  })
+
+export const updatePassword = (password) => supabase.auth.updateUser({ password })
+
 export const signOut = () => supabase.auth.signOut()
 
-/** Get current session (non-reactive, one-shot) */
 export const getSession = () => supabase.auth.getSession()
-
-// ── NOTE ──────────────────────────────────────────────────────
-// Holdings and wishlist CRUD now goes through the backend API
-// (see api.js). The backend attaches the user's UUID via the
-// X-User-Id header and writes to the same Supabase tables.

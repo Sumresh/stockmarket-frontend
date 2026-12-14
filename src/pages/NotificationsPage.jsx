@@ -170,7 +170,7 @@ const styles = {
   },
   notifUnread: {
     background: 'var(--bg-card-hover)',
-    borderColor: 'rgba(0,255,157,0.15)',
+    borderColor: 'rgba(52,211,153,0.15)',
   },
   unreadDot: {
     width: '8px', height: '8px', borderRadius: '50%',

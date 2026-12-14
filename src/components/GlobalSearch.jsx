@@ -59,7 +59,7 @@ export default function GlobalSearch({ isOpen, onClose }) {
   const handleSelect = useCallback((stock) => {
     onClose()
     setQuery('')
-    navigate(`/verdict/${stock.symbol}`)
+    navigate(`/stock/${stock.symbol}`)
   }, [navigate, onClose])
 
   const handleKeyDown = (e) => {

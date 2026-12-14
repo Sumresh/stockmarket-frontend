@@ -1,88 +1,88 @@
 import { createContext, useContext, useState, useEffect } from 'react'
-import { supabase, signUp, signIn, signOut, signInWithGoogle } from '../utils/supabase'
+import { useNavigate } from 'react-router-dom'
+import {
+  supabase, signUp, signIn, signOut, signInWithGoogle, sendPasswordReset, updatePassword,
+} from '../utils/supabase'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  const navigate = useNavigate()
 
-  // ── Bootstrap: restore session from Supabase on mount ────────
   useEffect(() => {
-    // 1. Get current session
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) setUser(buildUserObj(session.user))
+      setUser(session?.user ? buildUserObj(session.user) : null)
       setLoading(false)
     })
 
-    // 2. Listen for auth state changes (login / logout / token refresh)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        setUser(buildUserObj(session.user))
-      } else {
-        setUser(null)
-      }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user ? buildUserObj(session.user) : null)
+      // User clicked the link in a password-reset email → let them set a new password.
+      if (event === 'PASSWORD_RECOVERY') navigate('/auth?mode=reset', { replace: true })
     })
 
-    return () => subscription.unsubscribe()
-  }, [])
+    // The API layer fires this on a 401 (expired/invalid session).
+    const onExpired = async () => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) setUser(null)
+    }
+    window.addEventListener('auth:expired', onExpired)
 
-  // ── Register ──────────────────────────────────────────────────
-  const register = async ({ name, email, phone, password, notifyChannel }) => {
-    const { data, error } = await signUp(email, password, {
-      name,
-      phone: phone || '',
-      notifyChannel: notifyChannel || 'email',
-    })
-    if (error) throw new Error(error.message)
+    return () => {
+      subscription.unsubscribe()
+      window.removeEventListener('auth:expired', onExpired)
+    }
+  }, [navigate])
 
-    // When email confirmation is OFF → session is returned immediately
+  const register = async ({ name, email, password }) => {
+    const { data, error } = await signUp(email, password, { name })
+    if (error) throw new Error(friendlyAuthError(error))
     if (data.session?.user) {
       const u = buildUserObj(data.session.user)
       setUser(u)
       return u
     }
-
-    // When email confirmation is ON → session is null, user must confirm first
-    // (Supabase free tier: disable "Confirm email" in Auth → Providers → Email to avoid this)
-    if (data.user && !data.session) {
-      return { emailConfirmationRequired: true, email }
+    // Supabase returns a user with no identities when the email is already registered.
+    if (data.user && data.user.identities?.length === 0) {
+      throw new Error('An account with this email already exists. Sign in instead, or continue with Google.')
     }
-
+    if (data.user && !data.session) return { emailConfirmationRequired: true, email }
     throw new Error('Registration failed. Please try again.')
   }
 
-  // ── Login ─────────────────────────────────────────────────────
   const login = async (email, password) => {
     const { data, error } = await signIn(email, password)
-    if (error) throw new Error(error.message)
+    if (error) throw new Error(friendlyAuthError(error))
     const u = buildUserObj(data.user)
     setUser(u)
     return u
   }
 
-  // ── Logout ────────────────────────────────────────────────────
+  const loginWithGoogle = async (next) => {
+    const { error } = await signInWithGoogle(next)
+    if (error) throw new Error(friendlyAuthError(error))
+  }
+
+  const resetPassword = async (email) => {
+    const { error } = await sendPasswordReset(email)
+    if (error) throw new Error(friendlyAuthError(error))
+  }
+
+  const setNewPassword = async (password) => {
+    const { error } = await updatePassword(password)
+    if (error) throw new Error(friendlyAuthError(error))
+  }
+
   const logout = async () => {
     await signOut()
     setUser(null)
   }
 
-  // ── Google OAuth ──────────────────────────────────────────────
-  // Redirects to Google → user comes back to /dashboard
-  const loginWithGoogle = () => signInWithGoogle()
-
-  // ── Update profile (stored in Supabase user_metadata) ─────────
-  // NOTE: API keys (Cohere, NewsAPI) and notification preferences
-  // now live in the backend's user_settings table (POST /settings).
-  // This function only updates profile metadata in Supabase Auth.
   const updateProfile = async (updates) => {
     const { data, error } = await supabase.auth.updateUser({
-      data: {
-        name: updates.name,
-        phone: updates.phone,
-        notifyChannel: updates.notifyChannel,
-        cronSecret: updates.cronSecret,
-      },
+      data: { name: updates.name, phone: updates.phone },
     })
     if (error) throw new Error(error.message)
     const updated = buildUserObj(data.user)
@@ -91,27 +91,37 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, register, login, loginWithGoogle, logout, updateProfile }}>
+    <AuthContext.Provider value={{
+      user, loading, register, login, loginWithGoogle, resetPassword, setNewPassword, logout, updateProfile,
+    }}>
       {children}
     </AuthContext.Provider>
   )
 }
 
-// ── Helper: normalise Supabase user into our flat user shape ───
-// API keys (cohereKey, newsApiKey) are no longer stored in user_metadata.
-// They live in the backend's user_settings table and are accessed via
-// GET /settings and POST /settings.
+// Google puts the name in full_name/name and the photo in avatar_url/picture.
 function buildUserObj(supaUser) {
   const meta = supaUser.user_metadata || {}
   return {
     id: supaUser.id,
     email: supaUser.email,
-    name: meta.name || supaUser.email?.split('@')[0] || 'User',
+    name: meta.name || meta.full_name || supaUser.email?.split('@')[0] || 'Investor',
+    avatar: meta.avatar_url || meta.picture || null,
     phone: meta.phone || '',
-    notifyChannel: meta.notifyChannel || 'email',
-    cronSecret: meta.cronSecret || 'Chennai',
+    provider: supaUser.app_metadata?.provider || 'email',
     createdAt: supaUser.created_at,
   }
+}
+
+export function friendlyAuthError(error) {
+  const msg = (error?.message || String(error || '')).toLowerCase()
+  if (msg.includes('invalid login credentials')) return 'Wrong email or password.'
+  if (msg.includes('email not confirmed')) return 'Please confirm your email first — check your inbox (and spam).'
+  if (msg.includes('rate limit')) return 'Too many attempts. Please wait a few minutes and try again.'
+  if (msg.includes('provider is not enabled') || msg.includes('unsupported provider'))
+    return 'Google sign-in is not enabled yet (Supabase → Authentication → Providers → Google).'
+  if (msg.includes('password should be')) return 'Password must be at least 6 characters.'
+  return error?.message || 'Something went wrong. Please try again.'
 }
 
 export const useAuth = () => {

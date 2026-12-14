@@ -1,465 +1,224 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
-import { TrendingUp, Eye, EyeOff, Mail, Phone, User, Lock, Bell } from 'lucide-react'
+import { Eye, EyeOff, Mail, Lock, User, ArrowLeft, CheckCircle2, ShieldCheck, BellRing, LineChart } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
+import { safeNext } from './AuthCallback'
+import Logo from '../components/Logo'
 
 export default function AuthPage() {
   const [params] = useSearchParams()
-  const [tab, setTab] = useState(params.get('tab') === 'register' ? 'register' : 'login')
+  const initialMode = params.get('mode') === 'reset' ? 'reset'
+    : params.get('tab') === 'register' ? 'register' : 'login'
+  const [mode, setMode] = useState(initialMode)   // login | register | forgot | reset
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [googleLoading, setGoogleLoading] = useState(false)
   const [error, setError] = useState('')
+  const [info, setInfo] = useState('')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
 
-  // Login fields
-  const [loginEmail, setLoginEmail] = useState('')
-  const [loginPass, setLoginPass] = useState('')
-
-  // Register fields
-  const [regName, setRegName] = useState('')
-  const [regEmail, setRegEmail] = useState('')
-  const [regPhone, setRegPhone] = useState('')
-  const [regPass, setRegPass] = useState('')
-  const [regChannel, setRegChannel] = useState('email')
-
-  const { login, register } = useAuth()
+  const { user, login, register, loginWithGoogle, resetPassword, setNewPassword } = useAuth()
   const { showToast } = useNotifications()
   const navigate = useNavigate()
+  const next = safeNext(params.get('redirect'))
 
-  const handleLogin = async (e) => {
-    e.preventDefault()
-    setError('')
-    setLoading(true)
+  useEffect(() => { setMode(initialMode) }, [initialMode])
+
+  // Already signed in → go straight in (except while setting a new password).
+  useEffect(() => {
+    if (user && mode !== 'reset') navigate(next, { replace: true })
+  }, [user, mode, next, navigate])
+
+  const switchMode = (m) => { setMode(m); setError(''); setInfo('') }
+
+  const run = async (fn) => {
+    setError(''); setInfo(''); setLoading(true)
+    try { await fn() } catch (err) { setError(err.message) } finally { setLoading(false) }
+  }
+
+  const handleGoogle = async () => {
+    setError(''); setGoogleLoading(true)
     try {
-      await login(loginEmail, loginPass)
-      showToast('Welcome back!', 'success')
-      navigate('/dashboard')
+      await loginWithGoogle(next)       // browser navigates away to Google
     } catch (err) {
       setError(err.message)
-    } finally {
-      setLoading(false)
+      setGoogleLoading(false)
     }
   }
 
-  const handleRegister = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault()
-    setError('')
-    if (!regName || !regEmail || !regPass) {
-      setError('Name, email and password are required.')
-      return
-    }
-    if (regPass.length < 6) {
-      setError('Password must be at least 6 characters.')
-      return
-    }
-    setLoading(true)
-    try {
-      const result = await register({
-        name: regName, email: regEmail, phone: regPhone,
-        password: regPass, notifyChannel: regChannel,
-      })
-      if (result?.emailConfirmationRequired) {
-        showToast('Check your email to confirm your account, then sign in.', 'info', 8000)
-        setTab('login')
-        setLoginEmail(regEmail)
+    if (mode === 'login') return run(async () => {
+      await login(email, password)
+      showToast('Welcome back!', 'success')
+      navigate(next, { replace: true })
+    })
+    if (mode === 'register') return run(async () => {
+      if (password.length < 6) throw new Error('Password must be at least 6 characters.')
+      const res = await register({ name, email, password })
+      if (res?.emailConfirmationRequired) {
+        setInfo(`We sent a confirmation link to ${email}. Click it, then come back and sign in.`)
+        setMode('login')
       } else {
-        showToast('Account created! Welcome to NiftyBuddy 🎉', 'success')
-        navigate('/dashboard')
+        showToast('Account created — welcome to NiftyBuddy!', 'success')
+        navigate(next, { replace: true })
       }
-    } catch (err) {
-      // Friendly message for Supabase email rate limit
-      if (err.message?.toLowerCase().includes('email rate limit') ||
-          err.message?.toLowerCase().includes('rate limit exceeded') ||
-          err.message?.toLowerCase().includes('over_email_send_rate_limit')) {
-        setError('Too many signup attempts. In Supabase Dashboard → Authentication → Providers → Email → turn OFF "Confirm email", then try again.')
-      } else {
-        setError(err.message)
-      }
-    } finally {
-      setLoading(false)
-    }
+    })
+    if (mode === 'forgot') return run(async () => {
+      await resetPassword(email)
+      setInfo(`If an account exists for ${email}, a reset link is on its way. Check your inbox.`)
+    })
+    if (mode === 'reset') return run(async () => {
+      if (password.length < 6) throw new Error('Password must be at least 6 characters.')
+      await setNewPassword(password)
+      showToast('Password updated.', 'success')
+      navigate('/dashboard', { replace: true })
+    })
+  }
+
+  const titles = {
+    login: ['Welcome back', 'Sign in to your portfolio and alerts.'],
+    register: ['Create your account', 'Free to start. Takes ten seconds with Google.'],
+    forgot: ['Reset your password', "Enter your email and we'll send you a reset link."],
+    reset: ['Choose a new password', 'Make it at least 6 characters.'],
   }
 
   return (
-    <div style={styles.page}>
-      {/* Background glow */}
-      <div style={styles.bgGlow} />
-      <div style={styles.bgGlow2} />
-
-      <div style={styles.card}>
-        {/* Logo */}
-        <div style={styles.logoRow}>
-          <div style={styles.logoIcon}><TrendingUp size={20} color="#080a0f" /></div>
-          <span style={styles.logoText}>Nifty<span style={{ color: 'var(--accent-green)' }}>Buddy</span></span>
-        </div>
-
-        {/* Tabs */}
-        <div style={styles.tabs}>
-          <button
-            style={{ ...styles.tab, ...(tab === 'login' ? styles.tabActive : {}) }}
-            onClick={() => { setTab('login'); setError('') }}
-          >
-            Sign In
-          </button>
-          <button
-            style={{ ...styles.tab, ...(tab === 'register' ? styles.tabActive : {}) }}
-            onClick={() => { setTab('register'); setError('') }}
-          >
-            Create Account
-          </button>
-        </div>
-
-        {error && (
-          <div style={styles.errorBox}>
-            <span style={{ color: 'var(--accent-red)', fontSize: '0.85rem' }}>{error}</span>
+    <div className="auth-shell">
+      {/* Left: value proposition (hidden on small screens) */}
+      <aside className="auth-aside">
+        <Logo size={34} />
+        <h2 style={{ fontSize: '2rem', margin: '40px 0 14px', lineHeight: 1.15 }}>
+          Know what your stocks are telling you.
+        </h2>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: 32, maxWidth: 420 }}>
+          Evidence-based BUY / HOLD / SELL signals for NSE stocks, with alerts when something in your portfolio changes.
+        </p>
+        {[
+          [LineChart, 'Transparent scores', 'Momentum, trend, fundamentals and news — every factor shown.'],
+          [BellRing, 'Alerts that matter', 'One email digest when a holding needs attention. No spam.'],
+          [ShieldCheck, 'Sign in your way', 'One click with Google, or email and password.'],
+        ].map(([Icon, t, d]) => (
+          <div key={t} style={{ display: 'flex', gap: 14, marginBottom: 20 }}>
+            <div className="icon-chip"><Icon size={18} /></div>
+            <div>
+              <div style={{ fontWeight: 600 }}>{t}</div>
+              <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>{d}</div>
+            </div>
           </div>
-        )}
+        ))}
+      </aside>
 
-        {tab === 'login' && (
-          <form onSubmit={handleLogin} style={styles.form}>
-            <div style={styles.formGroup}>
-              <label className="form-label">Email Address</label>
-              <div style={styles.inputWrap}>
-                <Mail size={15} style={styles.inputIcon} />
-                <input
-                  id="login-email"
-                  type="email"
-                  className="form-input"
-                  style={{ paddingLeft: '40px' }}
-                  placeholder="you@example.com"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  required
-                  autoComplete="email"
-                />
-              </div>
-            </div>
+      {/* Right: form */}
+      <main className="auth-main">
+        <div className="auth-card glass-card">
+          <div className="auth-mobile-logo"><Logo size={30} /></div>
 
-            <div style={styles.formGroup}>
-              <label className="form-label">Password</label>
-              <div style={styles.inputWrap}>
-                <Lock size={15} style={styles.inputIcon} />
-                <input
-                  id="login-password"
-                  type={showPass ? 'text' : 'password'}
-                  className="form-input"
-                  style={{ paddingLeft: '40px', paddingRight: '40px' }}
-                  placeholder="••••••••"
-                  value={loginPass}
-                  onChange={(e) => setLoginPass(e.target.value)}
-                  required
-                  autoComplete="current-password"
-                />
-                <button type="button" style={styles.eyeBtn} onClick={() => setShowPass(!showPass)}>
-                  {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              id="login-submit"
-              type="submit"
-              className="btn btn-primary"
-              style={{ width: '100%', marginTop: '8px' }}
-              disabled={loading}
-            >
-              {loading ? 'Signing in...' : 'Sign In'}
+          {(mode === 'forgot' || mode === 'reset') && (
+            <button className="btn btn-ghost btn-sm" style={{ marginBottom: 18 }} onClick={() => switchMode('login')}>
+              <ArrowLeft size={14} /> Back to sign in
             </button>
+          )}
 
-            <p style={styles.switchText}>
-              Don't have an account?{' '}
-              <button type="button" style={styles.switchLink} onClick={() => setTab('register')}>
-                Create one free
+          <h1 style={{ fontSize: '1.5rem', marginBottom: 6 }}>{titles[mode][0]}</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 24 }}>{titles[mode][1]}</p>
+
+          {(mode === 'login' || mode === 'register') && (
+            <>
+              <button type="button" className="btn btn-google btn-block btn-lg" onClick={handleGoogle}
+                disabled={googleLoading || loading} id="google-signin">
+                <GoogleIcon />
+                {googleLoading ? 'Redirecting to Google…' : 'Continue with Google'}
               </button>
-            </p>
-          </form>
-        )}
+              <div className="or-divider"><span>or use email</span></div>
+            </>
+          )}
 
-        {/* ─ Register Form ─ */}
-        {tab === 'register' && (
-          <form onSubmit={handleRegister} style={styles.form}>
-            <div style={styles.formGroup}>
-              <label className="form-label">Full Name</label>
-              <div style={styles.inputWrap}>
-                <User size={15} style={styles.inputIcon} />
-                <input
-                  id="reg-name"
-                  type="text"
-                  className="form-input"
-                  style={{ paddingLeft: '40px' }}
-                  placeholder="Sumresh Nair"
-                  value={regName}
-                  onChange={(e) => setRegName(e.target.value)}
-                  required
-                />
-              </div>
+          {error && <div className="callout callout-error" style={{ marginBottom: 16 }} role="alert">{error}</div>}
+          {info && (
+            <div className="callout callout-ok" style={{ marginBottom: 16 }}>
+              <CheckCircle2 size={16} color="var(--accent-green)" style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>{info}</span>
             </div>
+          )}
 
-            <div style={styles.formGroup}>
-              <label className="form-label">Email Address</label>
-              <div style={styles.inputWrap}>
-                <Mail size={15} style={styles.inputIcon} />
-                <input
-                  id="reg-email"
-                  type="email"
-                  className="form-input"
-                  style={{ paddingLeft: '40px' }}
-                  placeholder="you@example.com"
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  required
-                  autoComplete="email"
-                />
-              </div>
-            </div>
-
-            <div style={styles.formGroup}>
-              <label className="form-label">
-                Phone / WhatsApp <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>(for alerts)</span>
-              </label>
-              <div style={styles.inputWrap}>
-                <Phone size={15} style={styles.inputIcon} />
-                <input
-                  id="reg-phone"
-                  type="tel"
-                  className="form-input"
-                  style={{ paddingLeft: '40px' }}
-                  placeholder="+91 98765 43210"
-                  value={regPhone}
-                  onChange={(e) => setRegPhone(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div style={styles.formGroup}>
-              <label className="form-label">Password</label>
-              <div style={styles.inputWrap}>
-                <Lock size={15} style={styles.inputIcon} />
-                <input
-                  id="reg-password"
-                  type={showPass ? 'text' : 'password'}
-                  className="form-input"
-                  style={{ paddingLeft: '40px', paddingRight: '40px' }}
-                  placeholder="Create a strong password"
-                  value={regPass}
-                  onChange={(e) => setRegPass(e.target.value)}
-                  required
-                  autoComplete="new-password"
-                />
-                <button type="button" style={styles.eyeBtn} onClick={() => setShowPass(!showPass)}>
-                  {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {mode === 'register' && (
+              <Field icon={User} label="Name">
+                <input className="form-input with-icon" value={name} onChange={(e) => setName(e.target.value)}
+                  placeholder="Your name" autoComplete="name" required />
+              </Field>
+            )}
+            {mode !== 'reset' && (
+              <Field icon={Mail} label="Email">
+                <input type="email" className="form-input with-icon" value={email} onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com" autoComplete="email" required id="auth-email" />
+              </Field>
+            )}
+            {mode !== 'forgot' && (
+              <Field icon={Lock} label={mode === 'reset' ? 'New password' : 'Password'}
+                extra={mode === 'login' && (
+                  <button type="button" className="link-btn" onClick={() => switchMode('forgot')}>Forgot password?</button>
+                )}>
+                <input type={showPass ? 'text' : 'password'} className="form-input with-icon" style={{ paddingRight: 42 }}
+                  value={password} onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === 'login' ? '••••••••' : 'At least 6 characters'}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required id="auth-password" />
+                <button type="button" className="input-action" onClick={() => setShowPass(!showPass)}
+                  aria-label={showPass ? 'Hide password' : 'Show password'}>
+                  {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
-              </div>
-            </div>
+              </Field>
+            )}
 
-            {/* Notification Channel */}
-            <div style={styles.formGroup}>
-              <label className="form-label">
-                <Bell size={12} style={{ marginRight: '4px' }} />
-                Preferred Alert Channel
-              </label>
-              <div style={styles.channelGrid}>
-                {['email', 'whatsapp', 'both'].map((ch) => (
-                  <button
-                    key={ch}
-                    type="button"
-                    id={`channel-${ch}`}
-                    style={{
-                      ...styles.channelBtn,
-                      ...(regChannel === ch ? styles.channelBtnActive : {}),
-                    }}
-                    onClick={() => setRegChannel(ch)}
-                  >
-                    {ch === 'email' && '📧 Email'}
-                    {ch === 'whatsapp' && '📱 WhatsApp'}
-                    {ch === 'both' && '🔔 Both'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              id="register-submit"
-              type="submit"
-              className="btn btn-primary"
-              style={{ width: '100%', marginTop: '8px' }}
-              disabled={loading}
-            >
-              {loading ? 'Creating account...' : 'Create Free Account'}
+            <button type="submit" className="btn btn-primary btn-block btn-lg" disabled={loading} style={{ marginTop: 4 }}>
+              {loading ? 'Please wait…' : {
+                login: 'Sign in', register: 'Create account', forgot: 'Send reset link', reset: 'Update password',
+              }[mode]}
             </button>
-
-            <p style={styles.switchText}>
-              Already have an account?{' '}
-              <button type="button" style={styles.switchLink} onClick={() => setTab('login')}>
-                Sign in
-              </button>
-            </p>
           </form>
-        )}
+
+          {mode === 'login' && (
+            <p className="auth-switch">New to NiftyBuddy? <button className="link-btn" onClick={() => switchMode('register')}>Create an account</button></p>
+          )}
+          {mode === 'register' && (
+            <p className="auth-switch">Already have an account? <button className="link-btn" onClick={() => switchMode('login')}>Sign in</button></p>
+          )}
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.74rem', textAlign: 'center', marginTop: 20 }}>
+            NiftyBuddy provides educational signals, not SEBI-registered investment advice.{' '}
+            <Link to="/" style={{ color: 'var(--text-secondary)' }}>Home</Link>
+          </p>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+function Field({ icon: Icon, label, extra, children }) {
+  return (
+    <div className="form-group">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <label className="form-label">{label}</label>
+        {extra}
+      </div>
+      <div style={{ position: 'relative' }}>
+        <Icon size={16} className="input-icon" />
+        {children}
       </div>
     </div>
   )
 }
 
-const styles = {
-  page: {
-    minHeight: '100vh',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '40px 24px',
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  bgGlow: {
-    position: 'fixed',
-    top: '-200px',
-    left: '-200px',
-    width: '600px',
-    height: '600px',
-    borderRadius: '50%',
-    background: 'radial-gradient(circle, rgba(0,255,157,0.06) 0%, transparent 70%)',
-    pointerEvents: 'none',
-  },
-  bgGlow2: {
-    position: 'fixed',
-    bottom: '-200px',
-    right: '-200px',
-    width: '600px',
-    height: '600px',
-    borderRadius: '50%',
-    background: 'radial-gradient(circle, rgba(191,90,242,0.05) 0%, transparent 70%)',
-    pointerEvents: 'none',
-  },
-  card: {
-    width: '100%',
-    maxWidth: '460px',
-    background: 'var(--bg-card)',
-    border: '1px solid var(--border-color)',
-    borderRadius: '20px',
-    padding: '40px',
-    boxShadow: 'var(--shadow-elevated)',
-    position: 'relative',
-    zIndex: 1,
-    animation: 'fadeInUp 0.5s ease',
-  },
-  logoRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    marginBottom: '32px',
-    justifyContent: 'center',
-  },
-  logoIcon: {
-    width: '36px',
-    height: '36px',
-    background: 'var(--accent-green)',
-    borderRadius: '10px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow: 'var(--accent-green-glow)',
-  },
-  logoText: {
-    fontFamily: 'var(--font-mono)',
-    fontSize: '1.3rem',
-    fontWeight: '700',
-  },
-  tabs: {
-    display: 'flex',
-    background: 'var(--bg-surface)',
-    borderRadius: '10px',
-    padding: '4px',
-    marginBottom: '28px',
-    gap: '4px',
-  },
-  tab: {
-    flex: 1,
-    padding: '10px',
-    border: 'none',
-    borderRadius: '8px',
-    background: 'transparent',
-    color: 'var(--text-muted)',
-    fontFamily: 'var(--font-mono)',
-    fontSize: '0.8rem',
-    fontWeight: '700',
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-  },
-  tabActive: {
-    background: 'var(--bg-card)',
-    color: 'var(--text-primary)',
-    boxShadow: 'var(--shadow-card)',
-  },
-  form: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '18px',
-  },
-  formGroup: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '7px',
-  },
-  inputWrap: {
-    position: 'relative',
-  },
-  inputIcon: {
-    position: 'absolute',
-    left: '13px',
-    top: '50%',
-    transform: 'translateY(-50%)',
-    color: 'var(--text-muted)',
-    pointerEvents: 'none',
-  },
-  eyeBtn: {
-    position: 'absolute',
-    right: '13px',
-    top: '50%',
-    transform: 'translateY(-50%)',
-    background: 'none',
-    border: 'none',
-    color: 'var(--text-muted)',
-    cursor: 'pointer',
-    padding: '2px',
-  },
-  channelGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
-    gap: '8px',
-  },
-  channelBtn: {
-    padding: '10px 6px',
-    border: '1px solid var(--border-color)',
-    borderRadius: '8px',
-    background: 'var(--bg-surface)',
-    color: 'var(--text-secondary)',
-    fontSize: '0.75rem',
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-    fontFamily: 'var(--font-body)',
-  },
-  channelBtnActive: {
-    border: '1px solid var(--accent-green)',
-    background: 'var(--accent-green-dim)',
-    color: 'var(--accent-green)',
-  },
-  errorBox: {
-    background: 'var(--accent-red-dim)',
-    border: '1px solid rgba(255,77,109,0.3)',
-    borderRadius: '8px',
-    padding: '12px 16px',
-    marginBottom: '4px',
-  },
-  switchText: {
-    textAlign: 'center',
-    color: 'var(--text-muted)',
-    fontSize: '0.8rem',
-    marginTop: '4px',
-  },
-  switchLink: {
-    background: 'none', border: 'none',
-    color: 'var(--accent-green)', cursor: 'pointer',
-    fontSize: '0.8rem', fontWeight: '600',
-  },
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
+  )
 }

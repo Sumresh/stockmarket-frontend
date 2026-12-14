@@ -1,12 +1,64 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
 import {
-  TrendingUp, LayoutDashboard, Briefcase, Bell,
-  Settings, LogOut, User, ChevronDown, Menu, X, Star, FileText, Search
+  LayoutDashboard, Briefcase, Bell, Settings, LogOut, ChevronDown, Menu, X, Star, History, Search, CandlestickChart,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
+import { getMarket } from '../utils/api'
 import GlobalSearch from './GlobalSearch'
+import Logo from './Logo'
+
+export function isMarketOpen(now = new Date()) {
+  const ist = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }))
+  const mins = ist.getHours() * 60 + ist.getMinutes()
+  const day = ist.getDay()
+  return day >= 1 && day <= 5 && mins >= 9 * 60 + 15 && mins <= 15 * 60 + 30
+}
+
+function MarketStrip() {
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    let alive = true
+    const load = () => getMarket().then((d) => alive && setData(d)).catch(() => {})
+    load()
+    const t = setInterval(load, 60000)
+    return () => { alive = false; clearInterval(t) }
+  }, [])
+  const open = isMarketOpen()
+  return (
+    <div className="market-strip">
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: open ? 'var(--accent-green)' : 'var(--text-muted)', fontWeight: 600 }}>
+        {open && <span className="live-dot" />} {open ? 'Market open' : 'Market closed'}
+      </span>
+      {data ? Object.entries(data).map(([name, q]) => (
+        <span key={name}>
+          <b>{name}</b>{q.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}{' '}
+          <span className={q.change_pct >= 0 ? 'positive' : 'negative'}>
+            {q.change_pct >= 0 ? '▲' : '▼'} {Math.abs(q.change_pct).toFixed(2)}%
+          </span>
+        </span>
+      )) : <span>Loading indices…</span>}
+      <span style={{ opacity: 0.7 }}>· prices ~15 min delayed</span>
+    </div>
+  )
+}
+
+export function Avatar({ user, size = 30 }) {
+  const [broken, setBroken] = useState(false)
+  if (user?.avatar && !broken) {
+    return <img src={user.avatar} alt="" width={size} height={size} referrerPolicy="no-referrer"
+      onError={() => setBroken(true)} style={{ borderRadius: '50%', objectFit: 'cover' }} />
+  }
+  return (
+    <span style={{
+      width: size, height: size, borderRadius: '50%', display: 'grid', placeItems: 'center',
+      background: 'linear-gradient(135deg,#5eead4,#10b981)', color: 'var(--on-accent)', fontWeight: 700, fontSize: size * 0.42,
+    }}>
+      {(user?.name || 'U').charAt(0).toUpperCase()}
+    </span>
+  )
+}
 
 export default function Navbar() {
   const { user, logout } = useAuth()
@@ -18,201 +70,108 @@ export default function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false)
   const dropRef = useRef(null)
 
-  // Global Ctrl+K / Cmd+K keyboard shortcut
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault()
-        setSearchOpen(true)
-      }
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearchOpen(true) }
     }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    const onClick = (e) => { if (dropRef.current && !dropRef.current.contains(e.target)) setDropOpen(false) }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onClick)
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onClick) }
   }, [])
 
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    const handler = (e) => {
-      if (dropRef.current && !dropRef.current.contains(e.target)) setDropOpen(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [])
-
-  // Close mobile menu on route change
   useEffect(() => { setMenuOpen(false); setDropOpen(false) }, [location.pathname])
 
-  const handleLogout = async () => {
-    await logout()
-    navigate('/')
-  }
+  const handleLogout = async () => { await logout(); navigate('/') }
 
-  const navLinks = [
-    { to: '/dashboard',     label: 'Dashboard',  icon: LayoutDashboard },
-    { to: '/portfolio',     label: 'Portfolio',   icon: Briefcase },
-    { to: '/wishlist',      label: 'Wishlist',    icon: Star },
-    { to: '/notifications', label: 'Alerts',      icon: Bell, badge: unreadCount },
-    { to: '/decision-log',  label: 'Log',         icon: FileText },
-    { to: '/settings',      label: 'Settings',    icon: Settings },
+  const links = [
+    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/stock', label: 'Stocks', icon: CandlestickChart },
+    { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
+    { to: '/wishlist', label: 'Watchlist', icon: Star },
+    { to: '/decision-log', label: 'Checks', icon: History },
+    { to: '/notifications', label: 'Alerts', icon: Bell, badge: unreadCount },
   ]
 
   return (
     <>
       <nav style={styles.nav}>
-        <div style={styles.container} className="nav-container">
-          {/* Logo */}
-          <Link to={user ? '/dashboard' : '/'} style={styles.logo}>
-            <div style={styles.logoIcon}><TrendingUp size={18} color="#080a0f" /></div>
-            <span style={styles.logoText}>
-              Nifty<span style={{ color: 'var(--accent-green)' }}>Buddy</span>
-            </span>
-          </Link>
+        <div style={styles.bar} className="nav-container">
+          <Logo size={28} to={user ? '/dashboard' : '/'} />
 
-          {/* Desktop Nav Links — hidden on mobile via CSS class */}
           {user && (
-            <div style={styles.navLinks} className="nav-desktop-links">
-              {navLinks.map(({ to, label, icon: Icon, badge }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  style={{
-                    ...styles.navLink,
-                    ...(location.pathname.startsWith(to) ? styles.navLinkActive : {}),
-                  }}
-                >
-                  <Icon size={15} />
-                  {label}
-                  {badge > 0 && <span style={styles.navBadge}>{badge}</span>}
-                </Link>
+            <div style={styles.links} className="nav-desktop-links">
+              {links.map(({ to, label, icon: Icon, badge }) => (
+                <NavLink key={to} to={to} style={({ isActive }) => ({ ...styles.link, ...(isActive ? styles.linkActive : {}) })}>
+                  <Icon size={15} /> {label}
+                  {badge > 0 && <span style={styles.badge}>{badge > 9 ? '9+' : badge}</span>}
+                </NavLink>
               ))}
             </div>
           )}
 
-          {/* Global Search Trigger */}
-          {user && (
-            <button
-              className="nav-search-trigger"
-              style={styles.searchTrigger}
-              onClick={() => setSearchOpen(true)}
-              aria-label="Search stocks"
-            >
-              <Search size={14} />
-              <span className="nav-search-text">Search stocks...</span>
-              <kbd className="nav-search-kbd">Ctrl K</kbd>
-            </button>
-          )}
-
-          {/* Right Side */}
           <div style={styles.right}>
+            {user && (
+              <button className="nav-search-trigger" style={styles.search} onClick={() => setSearchOpen(true)} aria-label="Search stocks">
+                <Search size={15} />
+                <span className="nav-search-text">Search stocks</span>
+                <kbd className="nav-search-kbd">Ctrl K</kbd>
+              </button>
+            )}
             {user ? (
               <>
-                {/* Avatar / user dropdown */}
                 <div style={{ position: 'relative' }} ref={dropRef}>
-                  <button style={styles.userBtn} onClick={() => setDropOpen(!dropOpen)}>
-                    <div style={styles.avatar}>
-                      {user.name?.charAt(0).toUpperCase() || 'U'}
-                    </div>
-                    <span style={styles.userName} className="nav-username">
-                      {user.name?.split(' ')[0]}
-                    </span>
-                    <ChevronDown
-                      size={14}
-                      style={{
-                        color: 'var(--text-muted)',
-                        transition: 'transform 0.2s',
-                        transform: dropOpen ? 'rotate(180deg)' : 'none',
-                      }}
-                    />
+                  <button style={styles.userBtn} onClick={() => setDropOpen(!dropOpen)} aria-haspopup="menu" aria-expanded={dropOpen}>
+                    <Avatar user={user} size={28} />
+                    <span className="nav-username" style={{ fontSize: '0.85rem', fontWeight: 600 }}>{user.name?.split(' ')[0]}</span>
+                    <ChevronDown size={14} style={{ color: 'var(--text-muted)', transform: dropOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
                   </button>
-
                   {dropOpen && (
-                    <div style={styles.dropdown}>
-                      <div style={styles.dropHeader}>
-                        <div style={styles.dropName}>{user.name}</div>
-                        <div style={styles.dropEmail}>{user.email}</div>
+                    <div style={styles.dropdown} role="menu">
+                      <div style={{ padding: '14px 16px', display: 'flex', gap: 10, alignItems: 'center' }}>
+                        <Avatar user={user} size={36} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{user.name}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.email}</div>
+                        </div>
                       </div>
-                      <div style={styles.dropDivider} />
-                      <button style={styles.dropItem} onClick={() => { navigate('/settings'); setDropOpen(false) }}>
-                        <User size={14} /> Profile &amp; Settings
-                      </button>
-                      <button style={styles.dropItem} onClick={() => { navigate('/wishlist'); setDropOpen(false) }}>
-                        <Star size={14} /> My Wishlist
-                      </button>
-                      <div style={styles.dropDivider} />
-                      <button style={{ ...styles.dropItem, color: 'var(--accent-red)' }} onClick={handleLogout}>
-                        <LogOut size={14} /> Sign Out
-                      </button>
+                      <div style={styles.divider} />
+                      <button style={styles.dropItem} onClick={() => navigate('/settings')}><Settings size={15} /> Settings & alerts</button>
+                      <div style={styles.divider} />
+                      <button style={{ ...styles.dropItem, color: 'var(--accent-red)' }} onClick={handleLogout}><LogOut size={15} /> Sign out</button>
                     </div>
                   )}
                 </div>
-
-                {/* Hamburger — shown on mobile via CSS */}
-                <button
-                  className="nav-menu-btn"
-                  style={styles.menuBtn}
-                  onClick={() => setMenuOpen(!menuOpen)}
-                  aria-label="Toggle menu"
-                >
+                <button className="nav-menu-btn" style={styles.menuBtn} onClick={() => setMenuOpen(!menuOpen)} aria-label="Menu">
                   {menuOpen ? <X size={22} /> : <Menu size={22} />}
                 </button>
               </>
             ) : (
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <Link to="/auth" className="btn btn-ghost btn-sm">Sign In</Link>
-                <Link to="/auth?tab=register" className="btn btn-primary btn-sm">Get Started</Link>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Link to="/auth" className="btn btn-ghost btn-sm">Sign in</Link>
+                <Link to="/auth?tab=register" className="btn btn-primary btn-sm">Get started</Link>
               </div>
             )}
           </div>
         </div>
-
-        {/* Live NSE status bar */}
-        <div style={styles.statusBar}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span className="live-dot" />
-            <span style={{ fontSize: '0.7rem', color: 'var(--accent-green)', fontFamily: 'var(--font-mono)' }}>
-              NSE LIVE
-            </span>
-          </div>
-          <div
-            className="status-bar-tickers"
-            style={{ display: 'flex', gap: '16px', fontSize: '0.7rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
-          >
-            <span>NIFTY 50 <span style={{ color: 'var(--accent-green)' }}>▲ 0.42%</span></span>
-            <span>SENSEX <span style={{ color: 'var(--accent-green)' }}>▲ 0.38%</span></span>
-            <span>BANK NIFTY <span style={{ color: 'var(--accent-red)' }}>▼ 0.12%</span></span>
-          </div>
-        </div>
+        <div style={styles.stripWrap}><div style={{ maxWidth: 1280, margin: '0 auto' }}><MarketStrip /></div></div>
       </nav>
 
-      {/* Mobile Slide-down Menu */}
       {menuOpen && user && (
         <div style={styles.mobileMenu}>
-          {navLinks.map(({ to, label, icon: Icon, badge }) => (
-            <Link
-              key={to}
-              to={to}
-              style={{
-                ...styles.mobileNavLink,
-                ...(location.pathname.startsWith(to) ? styles.mobileNavLinkActive : {}),
-              }}
-              onClick={() => setMenuOpen(false)}
-            >
-              <Icon size={18} />
-              <span style={{ flex: 1 }}>{label}</span>
-              {badge > 0 && <span style={styles.navBadge}>{badge}</span>}
-            </Link>
+          {[...links, { to: '/settings', label: 'Settings', icon: Settings }].map(({ to, label, icon: Icon, badge }) => (
+            <NavLink key={to} to={to} style={({ isActive }) => ({ ...styles.mobileLink, ...(isActive ? styles.linkActive : {}) })}>
+              <Icon size={18} /> <span style={{ flex: 1 }}>{label}</span>
+              {badge > 0 && <span style={styles.badge}>{badge}</span>}
+            </NavLink>
           ))}
-          <div style={{ height: '1px', background: 'var(--border-color)', margin: '8px 0' }} />
-          <button
-            style={{ ...styles.mobileNavLink, border: 'none', cursor: 'pointer', color: 'var(--accent-red)', width: '100%' }}
-            onClick={handleLogout}
-          >
-            <LogOut size={18} /> Sign Out
+          <div style={styles.divider} />
+          <button style={{ ...styles.mobileLink, width: '100%', border: 'none', background: 'none', color: 'var(--accent-red)', cursor: 'pointer' }} onClick={handleLogout}>
+            <LogOut size={18} /> Sign out
           </button>
         </div>
       )}
 
-      {/* Global Search Overlay */}
       <GlobalSearch isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
     </>
   )
@@ -221,106 +180,56 @@ export default function Navbar() {
 const styles = {
   nav: {
     position: 'sticky', top: 0, zIndex: 100,
-    background: 'rgba(8, 10, 15, 0.95)',
-    backdropFilter: 'blur(20px)',
-    borderBottom: '1px solid rgba(255,255,255,0.07)',
+    background: 'rgba(10,14,21,0.82)', backdropFilter: 'saturate(140%) blur(16px)',
+    borderBottom: '1px solid var(--border-color)',
   },
-  container: {
-    maxWidth: '1280px', margin: '0 auto',
-    padding: '0 24px', height: '60px',
-    display: 'flex', alignItems: 'center',
-    justifyContent: 'space-between', gap: '16px',
+  bar: {
+    maxWidth: 1280, margin: '0 auto', padding: '0 24px', height: 60,
+    display: 'flex', alignItems: 'center', gap: 24,
   },
-  logo: {
-    display: 'flex', alignItems: 'center', gap: '10px',
-    textDecoration: 'none', flexShrink: 0,
+  links: { display: 'flex', alignItems: 'center', gap: 2, flex: 1 },
+  link: {
+    display: 'flex', alignItems: 'center', gap: 7, padding: '7px 12px', borderRadius: 8,
+    color: 'var(--text-secondary)', fontSize: '0.86rem', fontWeight: 500, textDecoration: 'none', whiteSpace: 'nowrap',
   },
-  logoIcon: {
-    width: '32px', height: '32px', background: 'var(--accent-green)',
-    borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-    boxShadow: 'var(--accent-green-glow)', flexShrink: 0,
+  linkActive: { color: 'var(--text-primary)', background: 'rgba(255,255,255,0.06)' },
+  badge: {
+    background: 'var(--accent-red)', color: '#fff', fontSize: '0.62rem', fontWeight: 700,
+    padding: '1px 6px', borderRadius: 99, minWidth: 16, textAlign: 'center',
   },
-  logoText: {
-    fontFamily: 'var(--font-mono)', fontSize: '1.1rem',
-    fontWeight: '700', color: 'var(--text-primary)',
+  right: { display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto' },
+  search: {
+    display: 'flex', alignItems: 'center', gap: 8, background: 'var(--bg-surface)',
+    border: '1px solid var(--border-color)', borderRadius: 9, padding: '7px 12px',
+    cursor: 'pointer', color: 'var(--text-muted)', fontSize: '0.84rem',
   },
-  navLinks: {
-    display: 'flex', alignItems: 'center', gap: '2px', flex: 1,
-  },
-  navLink: {
-    display: 'flex', alignItems: 'center', gap: '6px',
-    padding: '7px 12px', borderRadius: '8px',
-    color: 'var(--text-secondary)', fontSize: '0.78rem',
-    fontWeight: '600', textDecoration: 'none',
-    transition: 'all 0.2s', position: 'relative', whiteSpace: 'nowrap',
-  },
-  navLinkActive: { color: 'var(--accent-green)', background: 'var(--accent-green-dim)' },
-  searchTrigger: {
-    display: 'flex', alignItems: 'center', gap: '8px',
-    background: 'var(--bg-surface)', border: '1px solid var(--border-color)',
-    borderRadius: '8px', padding: '7px 14px',
-    cursor: 'pointer', color: 'var(--text-muted)', fontSize: '0.8rem',
-    transition: 'all 0.2s', flexShrink: 0, marginLeft: 'auto',
-  },
-  navBadge: {
-    background: 'var(--accent-red)', color: 'white',
-    fontSize: '0.6rem', fontWeight: '700', padding: '1px 5px',
-    borderRadius: '100px', minWidth: '16px', textAlign: 'center',
-  },
-  right: { display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 },
   userBtn: {
-    display: 'flex', alignItems: 'center', gap: '8px',
-    background: 'var(--bg-card)', border: '1px solid var(--border-color)',
-    borderRadius: '100px', padding: '5px 12px 5px 5px',
-    cursor: 'pointer', color: 'var(--text-primary)', transition: 'border-color 0.2s',
+    display: 'flex', alignItems: 'center', gap: 8, background: 'transparent',
+    border: '1px solid var(--border-color)', borderRadius: 99, padding: '3px 10px 3px 3px',
+    cursor: 'pointer', color: 'var(--text-primary)',
   },
-  avatar: {
-    width: '28px', height: '28px', borderRadius: '50%',
-    background: 'var(--accent-green)', color: '#080a0f',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    fontSize: '0.75rem', fontWeight: '800', fontFamily: 'var(--font-mono)',
-  },
-  userName: { fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-primary)' },
   dropdown: {
-    position: 'absolute', top: 'calc(100% + 8px)', right: 0,
-    background: 'var(--bg-card)', border: '1px solid var(--border-color)',
-    borderRadius: '12px', boxShadow: 'var(--shadow-elevated)',
-    minWidth: '220px', overflow: 'hidden', zIndex: 200,
-    animation: 'fadeInUp 0.2s ease',
+    position: 'absolute', top: 'calc(100% + 8px)', right: 0, background: 'var(--bg-modal)',
+    border: '1px solid var(--border-strong)', borderRadius: 12, boxShadow: 'var(--shadow-elevated)',
+    minWidth: 240, overflow: 'hidden', zIndex: 200, animation: 'fadeInUp .15s ease',
   },
-  dropHeader: { padding: '14px 16px', background: 'var(--bg-surface)' },
-  dropName: { fontWeight: '700', fontSize: '0.9rem', color: 'var(--text-primary)' },
-  dropEmail: { fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' },
-  dropDivider: { height: '1px', background: 'var(--border-color)' },
+  divider: { height: 1, background: 'var(--border-color)' },
   dropItem: {
-    display: 'flex', alignItems: 'center', gap: '8px',
-    width: '100%', padding: '12px 16px',
-    background: 'none', border: 'none',
-    color: 'var(--text-secondary)', fontSize: '0.85rem',
-    cursor: 'pointer', transition: 'background 0.15s, color 0.15s', textAlign: 'left',
+    display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '11px 16px',
+    background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.86rem', cursor: 'pointer', textAlign: 'left',
   },
   menuBtn: {
-    display: 'none',   // shown via CSS .nav-menu-btn { display: flex } at ≤768px
-    background: 'none', border: 'none',
-    color: 'var(--text-primary)', cursor: 'pointer', padding: '6px',
-    borderRadius: '8px', alignItems: 'center', justifyContent: 'center',
+    display: 'none', background: 'none', border: 'none', color: 'var(--text-primary)', cursor: 'pointer',
+    padding: 6, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
   },
-  statusBar: {
-    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-    padding: '3px 24px', background: 'rgba(0,0,0,0.3)',
-    borderTop: '1px solid rgba(255,255,255,0.04)', flexWrap: 'wrap', gap: '8px',
-  },
+  stripWrap: { padding: '5px 24px', borderTop: '1px solid rgba(148,163,184,0.06)', background: 'rgba(0,0,0,0.15)' },
   mobileMenu: {
-    position: 'fixed', top: '86px', left: 0, right: 0,
-    background: 'var(--bg-card)', borderBottom: '1px solid var(--border-color)',
-    zIndex: 90, padding: '8px 0', animation: 'fadeInUp 0.2s ease',
-    boxShadow: '0 8px 32px rgba(0,0,0,0.6)',
+    position: 'fixed', top: 92, left: 0, right: 0, background: 'var(--bg-modal)',
+    borderBottom: '1px solid var(--border-color)', zIndex: 90, padding: '8px 0',
+    boxShadow: '0 16px 40px rgba(0,0,0,.6)', animation: 'fadeInUp .15s ease',
   },
-  mobileNavLink: {
-    display: 'flex', alignItems: 'center', gap: '12px',
-    padding: '14px 20px', color: 'var(--text-secondary)',
-    fontSize: '0.95rem', fontWeight: '600', textDecoration: 'none',
-    transition: 'background 0.15s, color 0.15s', background: 'none',
+  mobileLink: {
+    display: 'flex', alignItems: 'center', gap: 12, padding: '13px 20px', color: 'var(--text-secondary)',
+    fontSize: '0.95rem', fontWeight: 500, textDecoration: 'none',
   },
-  mobileNavLinkActive: { color: 'var(--accent-green)', background: 'var(--accent-green-dim)' },
 }

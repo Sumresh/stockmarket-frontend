@@ -19,7 +19,7 @@ export default function ChatPage() {
   const [messages, setMessages] = useState([
     {
       role: 'ai',
-      text: `Hello! I'm your AI stock advisor for **${ticker?.toUpperCase()}**. Ask me anything about this stock — fundamentals, recent news, valuation, technicals, or whether to buy, sell, or hold.`,
+      text: `Hi! Ask me anything about **${ticker?.toUpperCase()}** — the verdict and why, fundamentals, recent news, risk, or key price levels. My answers use the same analysis as the Verdict page.`,
     },
   ])
   const [input, setInput] = useState('')
@@ -38,10 +38,13 @@ export default function ChatPage() {
     setLoading(true)
 
     try {
-      const res = await sendChatMessage(ticker, question)
+      // Send the conversation so follow-up questions ("and the P/E?") have context.
+      const history = messages.slice(1).filter((m) => !m.error)
+        .map((m) => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text }))
+      const res = await sendChatMessage(ticker, question, history)
       setMessages((prev) => [...prev, { role: 'ai', text: res.answer }])
-    } catch {
-      setMessages((prev) => [...prev, { role: 'ai', text: '❌ Sorry, I encountered an error. Please ensure the backend is running and try again.', error: true }])
+    } catch (err) {
+      setMessages((prev) => [...prev, { role: 'ai', text: err.message, error: true }])
       showToast('Chat request failed', 'error')
     } finally {
       setLoading(false)
@@ -105,7 +108,7 @@ export default function ChatPage() {
                 {/* Avatar */}
                 <div style={{ ...styles.msgAvatar, background: msg.role === 'user' ? 'var(--accent-green)' : 'var(--bg-surface)', border: '1px solid var(--border-color)', flexShrink: 0 }}>
                   {msg.role === 'user'
-                    ? <User size={12} color="#080a0f" />
+                    ? <User size={12} color="#052e1f" />
                     : <Bot size={12} color="var(--accent-green)" />
                   }
                 </div>
@@ -213,7 +216,7 @@ const styles = {
   headerLeft: { display: 'flex', alignItems: 'center', gap: '12px' },
   botAvatar: {
     width: '40px', height: '40px', borderRadius: '12px',
-    background: 'var(--accent-green-dim)', border: '1px solid rgba(0,255,157,0.25)',
+    background: 'var(--accent-green-dim)', border: '1px solid rgba(52,211,153,0.25)',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
   },
   headerTitle: { fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '1rem' },

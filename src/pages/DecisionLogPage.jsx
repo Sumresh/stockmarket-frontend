@@ -75,7 +75,7 @@ export default function DecisionLogPage() {
             <span>{notifiedCount} notified</span>
           </div>
           {errorCount > 0 && (
-            <div style={{ ...styles.statPill, borderColor: 'rgba(255,77,109,0.3)' }}>
+            <div style={{ ...styles.statPill, borderColor: 'rgba(248,113,113,0.3)' }}>
               <XCircle size={13} color="var(--accent-red)" />
               <span>{errorCount} errors</span>
             </div>
@@ -312,11 +312,11 @@ const cardStyles = {
     transition: 'border-color 0.2s, background 0.2s',
   },
   errorCard: {
-    borderColor: 'rgba(255,77,109,0.2)',
-    background: 'rgba(255,77,109,0.03)',
+    borderColor: 'rgba(248,113,113,0.2)',
+    background: 'rgba(248,113,113,0.03)',
   },
   notifiedCard: {
-    borderColor: 'rgba(0,255,157,0.15)',
+    borderColor: 'rgba(52,211,153,0.15)',
   },
   topRow: {
     display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -333,7 +333,7 @@ const cardStyles = {
   alertBadge: {
     display: 'inline-flex', alignItems: 'center', gap: '4px',
     fontSize: '0.65rem', color: 'var(--accent-yellow)',
-    background: 'rgba(255,214,10,0.1)', border: '1px solid rgba(255,214,10,0.25)',
+    background: 'rgba(251,191,36,0.1)', border: '1px solid rgba(251,191,36,0.25)',
     borderRadius: '100px', padding: '2px 10px',
     fontFamily: 'var(--font-mono)', fontWeight: '700', letterSpacing: '0.05em',
   },
@@ -354,8 +354,8 @@ const cardStyles = {
   headlineRow: {
     display: 'flex', gap: '8px', alignItems: 'flex-start',
     marginTop: '8px', padding: '8px 12px',
-    background: 'rgba(78,168,222,0.04)', borderRadius: '8px',
-    border: '1px solid rgba(78,168,222,0.1)',
+    background: 'rgba(96,165,250,0.04)', borderRadius: '8px',
+    border: '1px solid rgba(96,165,250,0.1)',
   },
   headline: {
     fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: '1.5',
