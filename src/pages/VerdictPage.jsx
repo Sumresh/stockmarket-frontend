@@ -10,6 +10,7 @@ import ScoreRing, { scoreColor, verdictColor } from '../components/ScoreRing'
 import PriceChart from '../components/PriceChart'
 import PeersTable from '../components/PeersTable'
 import WatchModal from '../components/WatchModal'
+import Mascot from '../components/Mascot'
 
 const PILLARS = {
   momentum: ['Momentum', '12-month price strength, vs NIFTY 50'],
@@ -100,9 +101,9 @@ export default function VerdictPage() {
 function LoadingCard({ ticker }) {
   return (
     <div className="glass-card" style={{ padding: 32, display: 'flex', gap: 24, alignItems: 'center' }}>
-      <div className="spinner" />
+      <Mascot mood="thinking" size={64} />
       <div>
-        <h3 style={{ marginBottom: 6 }}>Analysing {ticker}…</h3>
+        <h3 style={{ marginBottom: 6 }}>Buddy is analysing {ticker}…</h3>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
           Pulling 2 years of prices, company fundamentals and the latest news. Usually 10–20 seconds.
         </p>

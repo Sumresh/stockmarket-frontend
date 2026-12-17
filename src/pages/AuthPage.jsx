@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
 import { safeNext } from './AuthCallback'
 import Logo from '../components/Logo'
+import Mascot from '../components/Mascot'
 
 export default function AuthPage() {
   const [params] = useSearchParams()
@@ -91,7 +92,8 @@ export default function AuthPage() {
       {/* Left: value proposition (hidden on small screens) */}
       <aside className="auth-aside">
         <Logo size={34} />
-        <h2 style={{ fontSize: '2rem', margin: '40px 0 14px', lineHeight: 1.15 }}>
+        <div style={{ marginTop: 36 }}><Mascot mood="wave" size={72} /></div>
+        <h2 style={{ fontSize: '2rem', margin: '22px 0 14px', lineHeight: 1.15 }}>
           Know what your stocks are telling you.
         </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: 32, maxWidth: 420 }}>

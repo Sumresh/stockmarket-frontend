@@ -10,6 +10,7 @@ import PeersTable, { fmtCr } from '../components/PeersTable'
 import WatchModal from '../components/WatchModal'
 import SignalBadge from '../components/SignalBadge'
 import ScoreRing, { scoreColor, verdictColor } from '../components/ScoreRing'
+import Mascot from '../components/Mascot'
 
 const POPULAR = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'SBIN', 'BHARTIARTL', 'ITC', 'LT', 'HINDUNILVR', 'BAJFINANCE', 'MARUTI']
 const RECENT_KEY = 'nb_recent_stocks'
@@ -183,7 +184,7 @@ function StockDetail({ ticker }) {
             <h3 style={{ fontSize: '1rem', marginBottom: 14 }}>NiftyBuddy score</h3>
             {!analysis && !analysisErr && (
               <div style={{ display: 'flex', gap: 14, alignItems: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                <div className="spinner spinner-sm" /> Analysing momentum, trend, fundamentals and news…
+                <Mascot mood="thinking" size={36} /> Analysing momentum, trend, fundamentals and news…
               </div>
             )}
             {analysisErr && <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{analysisErr}</div>}

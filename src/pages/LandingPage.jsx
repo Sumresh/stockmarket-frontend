@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import StockSearch from '../components/StockSearch'
 import Logo from '../components/Logo'
 import ScoreRing from '../components/ScoreRing'
+import Mascot from '../components/Mascot'
 
 export default function LandingPage() {
   const { user } = useAuth()
@@ -47,7 +48,8 @@ export default function LandingPage() {
           </div>
 
           {/* Product preview (illustrative) */}
-          <div className="glass-card" style={{ padding: 24 }} aria-label="Example analysis">
+          <div className="glass-card" style={{ padding: 24, position: 'relative', overflow: 'visible' }} aria-label="Example analysis">
+            <Mascot mood="wave" size={64} style={{ position: 'absolute', top: -30, right: -18 }} label="Buddy, the NiftyBuddy mascot" />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
               <div>
                 <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: '1.2rem' }}>EXAMPLE</div>
@@ -108,7 +110,7 @@ export default function LandingPage() {
         <div style={{ maxWidth: 1160, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 28 }}>
           {[
             [BellRing, 'One digest, not spam', 'Checks run every 15 minutes in market hours. You get one email when a holding hits a stop-loss, the verdict flips, or there is material news — and never the same alert twice in a day.'],
-            [Upload, 'Import in seconds', 'Bring your holdings from Groww, Zerodha or INDmoney exports — or add them by hand.'],
+            [Upload, 'Import in seconds', 'Drop in a CSV, Excel or PDF from any broker or demat statement. Buddy updates what changed and adds what\'s new.'],
             [MessageSquare, 'Ask follow-up questions', 'Chat about any stock. Answers use the same analysis and cite the actual numbers.'],
             [Scale, 'Honest about limits', 'We publish how the signals did historically — a small edge, not a crystal ball.'],
           ].map(([Icon, t, d]) => (
@@ -125,6 +127,7 @@ export default function LandingPage() {
 
       {/* CTA */}
       <section style={{ padding: '72px 24px', textAlign: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}><Mascot mood="happy" size={72} /></div>
         <h2 style={{ fontSize: '2.2rem', marginBottom: 12 }}>Stop checking charts all day.</h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: 28 }}>Sign in with Google and add your portfolio — it takes a minute.</p>
         <Link to={user ? '/dashboard' : '/auth?tab=register'} className="btn btn-primary btn-lg">

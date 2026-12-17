@@ -7,6 +7,7 @@ import { getPortfolio, getVerdict, getStockPrices, getDecisionLog } from '../uti
 import SignalBadge from '../components/SignalBadge'
 import StockSearch from '../components/StockSearch'
 import ScoreRing, { verdictColor } from '../components/ScoreRing'
+import Mascot, { MascotSay, MascotDots } from '../components/Mascot'
 
 const inr = (v, d = 0) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })}`
 
@@ -86,6 +87,15 @@ export default function Dashboard() {
             <h1 className="page-title">Good {greeting()}, {user?.name?.split(' ')[0]}</h1>
             <p className="page-subtitle">Your portfolio at a glance.</p>
           </div>
+          {!loading && (
+            <MascotSay compact size={40} mood={!holdings.length ? 'wave' : totals.dayChange >= 0 ? 'happy' : 'concerned'}
+              style={{ flex: '1 1 260px', maxWidth: 420 }}
+              title={!holdings.length ? "Let's get started!" : totals.dayChange >= 0 ? 'Nice day so far' : 'A red day. Stay calm'}>
+              {!holdings.length ? 'Import your holdings and I\'ll start watching them.'
+                : totals.dayChange >= 0 ? `Your stocks are up ${inr(totals.dayChange)} today.`
+                : `Down ${inr(Math.abs(totals.dayChange))} today. Short-term dips are normal; check the signals, not the noise.`}
+            </MascotSay>
+          )}
           <Link to="/portfolio" className="btn btn-ghost btn-sm"><Briefcase size={14} /> Manage portfolio</Link>
         </div>
 
@@ -116,10 +126,10 @@ export default function Dashboard() {
                     onSelect={(s) => setTicker(s.symbol)} placeholder="Search e.g. TCS, Reliance, HDFC Bank" />
                 </div>
                 <button type="submit" className="btn btn-primary" disabled={analyzing}>
-                  {analyzing ? <span className="spinner spinner-sm" /> : <Zap size={15} />} Analyse
+                  {analyzing ? <MascotDots size={6} /> : <Zap size={15} />} Analyse
                 </button>
               </form>
-              {analyzing && <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: 14 }}>Crunching 2 years of prices, fundamentals and news…</p>}
+              {analyzing && <MascotSay mood="thinking" size={36} compact style={{ marginTop: 14 }}>Crunching 2 years of prices, fundamentals and news…</MascotSay>}
               {quick && !analyzing && (
                 <div style={{ display: 'flex', gap: 20, alignItems: 'center', marginTop: 18, padding: 16, background: 'var(--bg-surface)', borderRadius: 12, border: '1px solid var(--border-color)' }}>
                   <ScoreRing score={quick.score} size={92} stroke={8} color={verdictColor(quick.verdict)} />
@@ -150,8 +160,8 @@ export default function Dashboard() {
                 </div>
               ) : holdings.length === 0 ? (
                 <div className="empty-state">
-                  <Briefcase size={28} />
-                  <div>No holdings yet — add them or import from Groww, Zerodha or INDmoney.</div>
+                  <Mascot mood="wave" size={56} />
+                  <div>No holdings yet. Import a file from any broker, or add stocks one by one.</div>
                   <Link to="/portfolio" className="btn btn-primary btn-sm"><Plus size={14} /> Add holdings</Link>
                 </div>
               ) : (
@@ -192,7 +202,7 @@ export default function Dashboard() {
               </div>
               {latestChecks.length === 0 ? (
                 <div className="empty-state" style={{ padding: '20px 0' }}>
-                  <History size={26} />
+                  <Mascot mood="sleepy" size={44} />
                   <div style={{ fontSize: '0.86rem' }}>No checks yet. They run every 15 minutes in market hours — or press “Check now” on the Portfolio page.</div>
                 </div>
               ) : latestChecks.map((r) => {

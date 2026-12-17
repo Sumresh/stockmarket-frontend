@@ -18,6 +18,7 @@ import ChatPage from './pages/ChatPage'
 import SettingsPage from './pages/SettingsPage'
 import NotificationsPage from './pages/NotificationsPage'
 import DecisionLogPage from './pages/DecisionLogPage'
+import IntradayPage from './pages/IntradayPage'
 
 function Shell() {
   const { pathname } = useLocation()
@@ -33,6 +34,7 @@ function Shell() {
 
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/portfolio" element={<ProtectedRoute><PortfolioPage /></ProtectedRoute>} />
+          <Route path="/intraday" element={<ProtectedRoute><IntradayPage /></ProtectedRoute>} />
           <Route path="/wishlist" element={<ProtectedRoute><WishlistPage /></ProtectedRoute>} />
           <Route path="/stock" element={<ProtectedRoute><StockPage /></ProtectedRoute>} />
           <Route path="/stock/:ticker" element={<ProtectedRoute><StockPage /></ProtectedRoute>} />

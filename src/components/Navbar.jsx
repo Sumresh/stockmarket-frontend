@@ -1,13 +1,14 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useState, useEffect, useRef } from 'react'
 import {
-  LayoutDashboard, Briefcase, Bell, Settings, LogOut, ChevronDown, Menu, X, Star, History, Search, CandlestickChart,
+  LayoutDashboard, Briefcase, Bell, Settings, LogOut, ChevronDown, Menu, X, Star, History, Search, CandlestickChart, Timer,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
 import { getMarket } from '../utils/api'
 import GlobalSearch from './GlobalSearch'
 import Logo from './Logo'
+import Mascot from './Mascot'
 
 export function isMarketOpen(now = new Date()) {
   const ist = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }))
@@ -29,7 +30,7 @@ function MarketStrip() {
   return (
     <div className="market-strip">
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: open ? 'var(--accent-green)' : 'var(--text-muted)', fontWeight: 600 }}>
-        {open && <span className="live-dot" />} {open ? 'Market open' : 'Market closed'}
+        <Mascot mood={open ? 'idle' : 'sleepy'} size={16} label={open ? 'Market open' : 'Market closed'} /> {open ? 'Market open' : 'Market closed'}
       </span>
       {data ? Object.entries(data).map(([name, q]) => (
         <span key={name}>
@@ -88,6 +89,7 @@ export default function Navbar() {
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/stock', label: 'Stocks', icon: CandlestickChart },
     { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
+    { to: '/intraday', label: 'Intraday', icon: Timer },
     { to: '/wishlist', label: 'Watchlist', icon: Star },
     { to: '/decision-log', label: 'Checks', icon: History },
     { to: '/notifications', label: 'Alerts', icon: Bell, badge: unreadCount },

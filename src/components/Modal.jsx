@@ -1,10 +1,10 @@
 import { X } from 'lucide-react'
 
-export default function Modal({ isOpen, onClose, title, children, footer }) {
+export default function Modal({ isOpen, onClose, title, children, footer, width }) {
   if (!isOpen) return null
   return (
     <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box">
+      <div className="modal-box" style={width ? { maxWidth: width } : undefined}>
         <div className="modal-header">
           <h3 style={{ fontFamily: 'var(--font-mono)', fontSize: '1.1rem' }}>{title}</h3>
           <button

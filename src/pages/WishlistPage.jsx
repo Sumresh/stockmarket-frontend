@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Star, Plus, Trash2, Pencil, BellRing, Sparkles, AlertTriangle, LineChart, CheckCircle2 } from 'lucide-react'
+import { Plus, Trash2, Pencil, BellRing, Sparkles, AlertTriangle, LineChart, CheckCircle2 } from 'lucide-react'
 import { getWishlist, deleteWishlistItem, getStockPrices, getWishlistSuggestions } from '../utils/api'
 import { useNotifications } from '../contexts/NotificationContext'
 import StockSearch from '../components/StockSearch'
 import WatchModal from '../components/WatchModal'
 import PeersTable from '../components/PeersTable'
 import PriceChart from '../components/PriceChart'
+import Mascot from '../components/Mascot'
 
 const inr = (v) => (v == null ? '—' : `₹${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`)
 const ALERT_NAMES = { PRICE_BELOW: 'fall alert', PRICE_ABOVE: 'rise alert', PRICE_MOVE: 'move alert' }
@@ -80,7 +81,7 @@ export default function WishlistPage() {
             <div style={{ padding: 22, display: 'grid', gap: 10 }}>{[1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 54, borderRadius: 8 }} />)}</div>
           ) : items.length === 0 ? (
             <div className="empty-state">
-              <Star size={30} />
+              <Mascot mood="wave" size={56} />
               <div>Nothing on your watchlist yet. Search above, or open any stock and press “Watch & set alerts”.</div>
               <Link to="/stock" className="btn btn-primary btn-sm"><Plus size={14} /> Explore stocks</Link>
             </div>

@@ -1,14 +1,14 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import * as XLSX from 'xlsx'
-import { Plus, Trash2, RefreshCw, Play, X, Check, Upload, FileText, AlertTriangle, Edit, CheckSquare, Square, Minus, Pencil, Save } from 'lucide-react'
+import { Plus, Trash2, RefreshCw, Play, X, Check, Upload, Edit, CheckSquare, Square, Minus, Pencil, Save } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
-import { getPortfolio, addHolding, deleteHolding, runMyCheck, importCsvPortfolio, importGrowwCsv, importGrowwPortfolio, importZerodha, importIndmoney, getStockPrices, getYahooPrice } from '../utils/api'
+import { getPortfolio, addHolding, deleteHolding, runMyCheck, getStockPrices, getYahooPrice } from '../utils/api'
 import Modal from '../components/Modal'
 import SignalBadge from '../components/SignalBadge'
 import StockSearch from '../components/StockSearch'
-import { ISIN_TO_SYMBOL, NAME_TO_SYMBOL } from '../data/nse-stocks'
+import ImportWizard from '../components/ImportWizard'
+import Mascot, { MascotSay } from '../components/Mascot'
 
 export default function PortfolioPage() {
   const { user } = useAuth()
@@ -26,13 +26,8 @@ export default function PortfolioPage() {
   const [avgPrice, setAvgPrice] = useState('')
   const [saving, setSaving] = useState(false)
 
-  // Import
-  const [showCsvImport, setShowCsvImport] = useState(false)
-  const [csvImporting, setCsvImporting] = useState(false)
-  const [csvResult, setCsvResult] = useState(null)
-  const [brokerChoice, setBrokerChoice] = useState('groww-csv') // which broker endpoint to use
-  const [growwToken, setGrowwToken] = useState('')               // only for Groww API token flow
-  const fileInputRef = useRef(null)
+  // Import wizard
+  const [showImport, setShowImport] = useState(false)
 
   // Multi-select & bulk edit
   const [selected, setSelected] = useState(new Set())
@@ -224,47 +219,33 @@ export default function PortfolioPage() {
 
   const handleBulkDelete = async () => {
     const tickers = [...selected]
-    console.log('[BulkDelete] Starting. Selected tickers:', tickers)
     if (tickers.length === 0) {
-      console.log('[BulkDelete] Nothing selected, aborting.')
       return
     }
     const confirmed = window.confirm(`Remove ${tickers.length} holding(s) from portfolio?\n\n${tickers.join(', ')}`)
-    console.log('[BulkDelete] User confirmed:', confirmed)
     if (!confirmed) return
 
     setBulkDeleting(true)
     try {
       const results = await Promise.allSettled(
         tickers.map((t) => {
-          console.log('[BulkDelete] Sending delete for:', t)
           return deleteHolding(t)
         })
       )
-      console.log('[BulkDelete] All results:', results)
       const successCount = results.filter((r) => r.status === 'fulfilled').length
       const failCount = results.filter((r) => r.status === 'rejected').length
-      console.log('[BulkDelete] Success:', successCount, 'Failed:', failCount)
 
       if (successCount > 0) showToast(`${successCount} holding(s) removed.`, 'success')
       if (failCount > 0) {
         const failedTickers = tickers.filter((_, i) => results[i].status === 'rejected')
         showToast(`Failed to remove: ${failedTickers.join(', ')}`, 'error')
-        console.error('[BulkDelete] Failed tickers:', failedTickers)
-        results.forEach((r, i) => {
-          if (r.status === 'rejected') {
-            console.error(`[BulkDelete] ${tickers[i]} error:`, r.reason?.response?.data || r.reason?.message || r.reason)
-          }
-        })
       }
-    } catch (err) {
+    } catch {
       showToast('Bulk delete failed.', 'error')
-      console.error('[BulkDelete] Unexpected error:', err)
     } finally {
       setSelected(new Set())
       setBulkDeleting(false)
       await fetchHoldings()
-      console.log('[BulkDelete] Complete. Holdings refreshed.')
     }
   }
 
@@ -294,116 +275,13 @@ export default function PortfolioPage() {
     }
   }
 
-  // ── Broker-aware Import Handler ────────────────────────────────
-  const handleImportFile = async (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setCsvImporting(true)
-    setCsvResult(null)
-    try {
-      let res
-
-      if (brokerChoice === 'groww-csv') {
-        // Groww CSV — send raw CSV text; backend resolves via ISIN
-        const csvText = await file.text()
-        res = await importGrowwCsv(csvText)
-
-      } else if (brokerChoice === 'zerodha') {
-        // Zerodha XLSX — base64 encode the file
-        const buffer = await file.arrayBuffer()
-        const bytes = new Uint8Array(buffer)
-        let binary = ''
-        bytes.forEach((b) => (binary += String.fromCharCode(b)))
-        const fileBase64 = btoa(binary)
-        res = await importZerodha(fileBase64)
-
-      } else if (brokerChoice === 'indmoney') {
-        // INDmoney PDF — base64 encode the file
-        const buffer = await file.arrayBuffer()
-        const bytes = new Uint8Array(buffer)
-        let binary = ''
-        bytes.forEach((b) => (binary += String.fromCharCode(b)))
-        const fileBase64 = btoa(binary)
-        res = await importIndmoney(fileBase64)
-
-      } else {
-        // Generic CSV fallback — needs a real symbol column
-        let csvText
-        const isExcel = /\.xlsx?$/i.test(file.name)
-        if (isExcel) {
-          const buffer = await file.arrayBuffer()
-          const workbook = XLSX.read(buffer, { type: 'array' })
-          const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
-          const allRows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' })
-          const HEADER_KEYWORDS = [
-            /symbol|ticker|scrip|instrument|stock/i,
-            /qty|quantity|shares|units/i,
-            /price|cost|avg/i,
-          ]
-          let headerIdx = 0
-          for (let i = 0; i < Math.min(allRows.length, 20); i++) {
-            const rowStr = allRows[i].map(String).join(' ').toLowerCase()
-            const matches = HEADER_KEYWORDS.filter((re) => re.test(rowStr))
-            if (matches.length >= 2) { headerIdx = i; break }
-          }
-          const cleanRows = allRows.slice(headerIdx)
-          const headerRow = cleanRows[0] || []
-          const isinIdx = headerRow.findIndex((h) => /isin/i.test(String(h)))
-          const tickerIdx = headerRow.findIndex((h) => /stock|symbol|ticker|scrip|instrument|name/i.test(String(h)))
-          if (isinIdx >= 0 && tickerIdx >= 0) {
-            for (let r = 1; r < cleanRows.length; r++) {
-              const isinVal = String(cleanRows[r][isinIdx] || '').trim()
-              if (isinVal && ISIN_TO_SYMBOL[isinVal]) cleanRows[r][tickerIdx] = ISIN_TO_SYMBOL[isinVal]
-              else {
-                const nameVal = String(cleanRows[r][tickerIdx] || '').trim().toLowerCase()
-                if (nameVal && NAME_TO_SYMBOL[nameVal]) cleanRows[r][tickerIdx] = NAME_TO_SYMBOL[nameVal]
-              }
-            }
-          } else if (tickerIdx >= 0) {
-            for (let r = 1; r < cleanRows.length; r++) {
-              const nameVal = String(cleanRows[r][tickerIdx] || '').trim().toLowerCase()
-              if (nameVal && NAME_TO_SYMBOL[nameVal]) cleanRows[r][tickerIdx] = NAME_TO_SYMBOL[nameVal]
-            }
-          }
-          const cleanSheet = XLSX.utils.aoa_to_sheet(cleanRows)
-          csvText = XLSX.utils.sheet_to_csv(cleanSheet)
-        } else {
-          csvText = await file.text()
-        }
-        res = await importCsvPortfolio(csvText)
-      }
-
-      setCsvResult(res)
-      const label = { 'groww-csv': 'Groww CSV', zerodha: 'Zerodha XLSX', indmoney: 'INDmoney PDF', other: 'CSV/Excel' }[brokerChoice]
-      showToast(`Imported ${res.imported} holding(s) from ${label}!`, 'success')
-      await fetchHoldings()
-    } catch (err) {
-      const detail = err.response?.data?.detail || err.response?.data?.error || err.message
-      setCsvResult({ error: detail })
-      showToast(`Import failed: ${detail}`, 'error')
-    } finally {
-      setCsvImporting(false)
-      if (fileInputRef.current) fileInputRef.current.value = ''
-    }
-  }
-
-  // Groww API token submit
-  const handleGrowwTokenImport = async () => {
-    if (!growwToken.trim()) return
-    setCsvImporting(true)
-    setCsvResult(null)
-    try {
-      const res = await importGrowwPortfolio(growwToken.trim())
-      setCsvResult(res)
-      showToast(`Imported ${res.imported} holding(s) via Groww API!`, 'success')
-      await fetchHoldings()
-    } catch (err) {
-      const detail = err.response?.data?.detail || err.response?.data?.error || err.message
-      setCsvResult({ error: detail })
-      showToast(`Import failed: ${detail}`, 'error')
-    } finally {
-      setCsvImporting(false)
-    }
+  const nonStocks = holdings.filter((h) => h.kind && h.kind !== 'equity')
+  const removeNonStocks = async () => {
+    const list = nonStocks.map((h) => h.ticker)
+    if (!window.confirm(`Remove ${list.length} non-stock holding(s)?\n\n${list.join(', ')}`)) return
+    await Promise.allSettled(list.map((t) => deleteHolding(t)))
+    showToast(`Removed ${list.join(', ')}.`, 'success')
+    await fetchHoldings()
   }
 
   const displayResults = runResult?.checked || []
@@ -429,8 +307,8 @@ export default function PortfolioPage() {
             <button className="btn btn-ghost btn-sm" onClick={handleRunCheck} disabled={running}>
               <Play size={14} /> {running ? 'Checking…' : 'Check now'}
             </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => setShowCsvImport(!showCsvImport)}>
-              <Upload size={14} /> Import CSV
+            <button className="btn btn-ghost btn-sm" onClick={() => setShowImport(true)}>
+              <Upload size={14} /> Import holdings
             </button>
             <button id="add-holding-btn" className="btn btn-primary btn-sm" onClick={() => setShowModal(true)}>
               <Plus size={14} /> Add Holding
@@ -464,173 +342,35 @@ export default function PortfolioPage() {
           </div>
         )}
 
-        {/* Import Section */}
-        {showCsvImport && (
-          <div className="glass-card" style={styles.csvSection}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-              <FileText size={18} color="var(--accent-blue)" />
-              <h3 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.95rem' }}>Import from Broker</h3>
-              <button style={styles.closeBtn} onClick={() => { setShowCsvImport(false); setCsvResult(null) }}>
-                <X size={16} />
-              </button>
-            </div>
+        {/* ETFs / unrecognised symbols left over from older imports */}
+        {nonStocks.length > 0 && (
+          <MascotSay mood="concerned" size={44} compact style={{ marginBottom: 18 }}
+            title={`${nonStocks.length} holding${nonStocks.length > 1 ? 's are' : ' is'} not a company stock`}
+            actions={<button className="btn btn-ghost btn-sm" onClick={removeNonStocks}><Trash2 size={13} /> Remove {nonStocks.map((h) => h.ticker).join(', ')}</button>}>
+            {nonStocks.map((h) => `${h.ticker} (${h.kind === 'etf' ? 'ETF' : h.kind === 'unknown' ? 'not found on NSE' : h.kind})`).join(', ')}.
+            I can track their price, but there are no company fundamentals to analyse, so their signals are less reliable.
+          </MascotSay>
+        )}
 
-            {/* Broker Dropdown */}
-            <div style={{ marginBottom: '16px' }}>
-              <label className="form-label" style={{ marginBottom: '6px', display: 'block' }}>Select your broker</label>
-              <div style={styles.brokerGrid} className="broker-grid">
-                {[
-                  { value: 'groww-csv', label: 'Groww', sub: 'CSV export', icon: '📄' },
-                  { value: 'groww-api', label: 'Groww', sub: 'API token', icon: '🔑' },
-                  { value: 'zerodha',   label: 'Zerodha', sub: 'XLSX export', icon: '📊' },
-                  { value: 'indmoney', label: 'INDmoney', sub: 'PDF export', icon: '📑' },
-                  { value: 'other',    label: 'Other', sub: 'CSV/XLSX', icon: '🗂️' },
-                ].map((b) => (
-                  <button
-                    key={b.value}
-                    type="button"
-                    style={{
-                      ...styles.brokerBtn,
-                      ...(brokerChoice === b.value ? styles.brokerBtnActive : {}),
-                    }}
-                    onClick={() => { setBrokerChoice(b.value); setCsvResult(null) }}
-                  >
-                    <span style={{ fontSize: '1.2rem' }}>{b.icon}</span>
-                    <span style={{ fontWeight: '700', fontSize: '0.82rem' }}>{b.label}</span>
-                    <span style={{ fontSize: '0.68rem', color: brokerChoice === b.value ? 'var(--accent-green)' : 'var(--text-muted)' }}>{b.sub}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Description per broker */}
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginBottom: '14px', lineHeight: '1.6' }}>
-              {brokerChoice === 'groww-csv' && <>
-                Export your holdings from <strong>Groww → Portfolio → Download CSV</strong>.<br />
-                ISIN-based matching handles full company names automatically.
-              </>}
-              {brokerChoice === 'groww-api' && <>
-                Paste your <strong>Groww API token</strong> — no file needed. The backend fetches holdings directly.
-              </>}
-              {brokerChoice === 'zerodha' && <>
-                Export from <strong>Zerodha Console → Holdings → Download XLSX</strong>.<br />
-                Symbol column is used directly — most reliable.
-              </>}
-              {brokerChoice === 'indmoney' && <>
-                Export from <strong>INDmoney → Portfolio → Download PDF</strong>.<br />
-                ISIN-based matching; assumes single-lot buys per stock.
-              </>}
-              {brokerChoice === 'other' && <>
-                Any broker CSV/XLSX with a <strong>Symbol/Ticker</strong>, <strong>Quantity</strong>, and <strong>Avg Price</strong> column.
-              </>}
-            </p>
-
-            {/* Groww API token flow */}
-            {brokerChoice === 'groww-api' ? (
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="password"
-                  className="form-input"
-                  placeholder="Paste your Groww API token…"
-                  value={growwToken}
-                  onChange={(e) => setGrowwToken(e.target.value)}
-                  style={{ flex: '1 1 200px', minWidth: '0' }}
-                  disabled={csvImporting}
-                />
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={handleGrowwTokenImport}
-                  disabled={csvImporting || !growwToken.trim()}
-                >
-                  <Upload size={14} />
-                  {csvImporting ? 'Importing…' : 'Import'}
-                </button>
-              </div>
-            ) : (
-              /* File upload flow */
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <label
-                  htmlFor="csv-file-input"
-                  className="btn btn-primary btn-sm"
-                  style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Upload size={14} /> {csvImporting ? 'Importing…' : 'Choose File'}
-                </label>
-                <input
-                  id="csv-file-input"
-                  ref={fileInputRef}
-                  type="file"
-                  accept={
-                    brokerChoice === 'indmoney'
-                      ? '.pdf,application/pdf'
-                      : brokerChoice === 'zerodha'
-                      ? '.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel'
-                      : brokerChoice === 'groww-csv'
-                      ? '.csv,text/csv'
-                      : '.csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel'
-                  }
-                  style={{ display: 'none' }}
-                  onChange={handleImportFile}
-                  disabled={csvImporting}
-                />
-                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  {brokerChoice === 'indmoney' && 'Accepts: .pdf'}
-                  {brokerChoice === 'zerodha'  && 'Accepts: .xlsx, .xls'}
-                  {brokerChoice === 'groww-csv' && 'Accepts: .csv'}
-                  {brokerChoice === 'other'    && 'Accepts: .csv, .xlsx, .xls'}
-                </span>
-              </div>
-            )}
-
-            {/* CSV Result */}
-            {csvResult && !csvResult.error && (
-              <div style={styles.csvResultSuccess}>
-                <Check size={16} color="var(--accent-green)" />
-                <div>
-                  <div style={{ fontWeight: '700', fontSize: '0.9rem' }}>
-                    {csvResult.imported} stock(s) imported successfully
-                  </div>
-                  {csvResult.columns_detected && (
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
-                      Detected: ticker={csvResult.columns_detected.ticker_column}, qty={csvResult.columns_detected.quantity_column}, price={csvResult.columns_detected.avg_price_column}
-                    </div>
-                  )}
-                  {csvResult.skipped?.length > 0 && (
-                    <div style={{ marginTop: '8px' }}>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--accent-yellow)', fontWeight: '600' }}>
-                        ⚠️ {csvResult.skipped.length} row(s) skipped:
-                      </div>
-                      {csvResult.skipped.map((s, i) => (
-                        <div key={i} style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                          • {s.reason}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-            {csvResult?.error && (
-              <div style={styles.csvResultError}>
-                <AlertTriangle size={16} color="var(--accent-red)" />
-                <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  {csvResult.error}
-                </div>
-              </div>
-            )}
-          </div>
+        {running && (
+          <MascotSay mood="thinking" size={44} compact style={{ marginBottom: 18 }} title="Checking your stocks…">
+            Scoring momentum, trend, fundamentals and news for each holding. This takes up to a minute.
+          </MascotSay>
         )}
 
         {/* Run Result */}
         {runResult && (
           <div style={styles.runResultCard}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <div>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                <Mascot mood={runResult.delivery_error ? 'concerned' : runResult.alerts_sent ? 'alert' : 'happy'} size={38} />
+                <div>
                 <h3 style={{ fontSize: '1rem' }}>Check results</h3>
                 <div style={{ fontSize: '0.78rem', color: runResult.delivery_error ? 'var(--accent-red)' : 'var(--text-muted)', marginTop: 2 }}>
                   {runResult.delivery_error ? `Alerts not delivered — ${runResult.delivery_error}`
                     : runResult.alerts_sent ? `${runResult.alerts_sent} alert(s) emailed to you`
                     : 'No new alerts to send'}
+                </div>
                 </div>
               </div>
               <button style={styles.closeBtn} onClick={() => setRunResult(null)}><X size={16} /></button>
@@ -670,22 +410,15 @@ export default function PortfolioPage() {
               {[1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: '52px', borderRadius: '8px' }} />)}
             </div>
           ) : holdings.length === 0 ? (
-            <div style={{ padding: '80px 40px', textAlign: 'center' }}>
-              <div style={{ fontSize: '3rem', marginBottom: '16px' }}>📊</div>
-              <h3 style={{ fontFamily: 'var(--font-mono)', fontSize: '1.1rem', marginBottom: '10px' }}>
-                No holdings yet
-              </h3>
-              <p style={{ color: 'var(--text-muted)', marginBottom: '20px', fontSize: '0.9rem' }}>
-                Add your first NSE stock holding to start receiving AI signals.
-              </p>
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                <button className="btn btn-primary" onClick={() => setShowModal(true)}>
-                  <Plus size={16} /> Add your first stock
-                </button>
-                <button className="btn btn-ghost" onClick={() => setShowCsvImport(true)}>
-                  <Upload size={16} /> Import from CSV
-                </button>
-              </div>
+            <div style={{ padding: '56px 24px', display: 'flex', justifyContent: 'center' }}>
+              <MascotSay mood="wave" size={72} align="center" title="Hi, I'm Buddy! Let's set up your portfolio"
+                actions={<>
+                  <button className="btn btn-primary" onClick={() => setShowImport(true)}><Upload size={16} /> Import a holdings file</button>
+                  <button className="btn btn-ghost" onClick={() => setShowModal(true)}><Plus size={16} /> Add a stock</button>
+                </>}>
+                Upload the holdings file from any broker (CSV, Excel or PDF) or add stocks one by one.
+                I'll watch them every 15 minutes during market hours and email you when something needs attention.
+              </MascotSay>
             </div>
           ) : (
             <div style={{ overflowX: 'auto' }} className="data-table-wrap">
@@ -762,9 +495,12 @@ export default function PortfolioPage() {
                           </button>
                         </td>
                         <td>
-                          <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '1rem', color: 'var(--accent-green)' }}>
+                          <Link to={`/stock/${encodeURIComponent(h.ticker)}`} style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '1rem', color: 'var(--accent-green)' }}>
                             {h.ticker}
-                          </span>
+                          </Link>
+                          {h.kind && h.kind !== 'equity' && (
+                            <span className="status-chip" data-s="etf" style={{ marginLeft: 8 }}>{h.kind === 'unknown' ? 'unlisted?' : h.kind}</span>
+                          )}
                         </td>
                         <td>
                           {isEditing ? (
@@ -934,6 +670,8 @@ export default function PortfolioPage() {
           </div>
         </div>
       </div>
+
+      <ImportWizard isOpen={showImport} onClose={() => setShowImport(false)} onDone={() => fetchHoldings()} />
 
       {/* Add Holding Modal */}
       <Modal
@@ -1179,23 +917,6 @@ const styles = {
     display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
     marginBottom: '28px', flexWrap: 'wrap', gap: '16px',
   },
-  csvSection: {
-    padding: '20px 24px',
-    marginBottom: '20px',
-    border: '1px solid rgba(96,165,250,0.2)',
-  },
-  csvResultSuccess: {
-    display: 'flex', gap: '12px', alignItems: 'flex-start',
-    marginTop: '16px', padding: '14px 16px',
-    background: 'var(--accent-green-dim)', border: '1px solid rgba(52,211,153,0.2)',
-    borderRadius: '10px',
-  },
-  csvResultError: {
-    display: 'flex', gap: '12px', alignItems: 'flex-start',
-    marginTop: '16px', padding: '14px 16px',
-    background: 'var(--accent-red-dim)', border: '1px solid rgba(248,113,113,0.2)',
-    borderRadius: '10px',
-  },
   runResultCard: {
     background: 'var(--accent-green-dim)',
     border: '1px solid rgba(52,211,153,0.25)',
@@ -1249,26 +970,5 @@ const styles = {
   inlineInput: {
     padding: '6px 10px', fontSize: '0.85rem',
     width: '100px', fontFamily: 'var(--font-mono)',
-  },
-  brokerGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(5, 1fr)',
-    gap: '8px',
-  },
-  brokerBtn: {
-    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px',
-    padding: '10px 6px',
-    border: '1px solid var(--border-color)',
-    borderRadius: '10px',
-    background: 'var(--bg-surface)',
-    color: 'var(--text-secondary)',
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-    fontSize: '0.75rem',
-  },
-  brokerBtnActive: {
-    border: '1px solid var(--accent-green)',
-    background: 'var(--accent-green-dim)',
-    color: 'var(--accent-green)',
   },
 }

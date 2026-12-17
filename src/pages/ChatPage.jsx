@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Send, Bot, User, BarChart2 } from 'lucide-react'
+import { ArrowLeft, Send, User, BarChart2 } from 'lucide-react'
 import { sendChatMessage } from '../utils/api'
 import { useNotifications } from '../contexts/NotificationContext'
+import Mascot, { MascotDots } from '../components/Mascot'
 
 const SAMPLE_QUESTIONS = [
   'What are the key risks?',
@@ -60,7 +61,7 @@ export default function ChatPage() {
             <ArrowLeft size={14} />
           </button>
           <div style={styles.botAvatar}>
-            <Bot size={18} color="var(--accent-green)" />
+            <Mascot mood="idle" size={26} />
           </div>
           <div>
             <div style={styles.headerTitle}>AI Advisor — {ticker?.toUpperCase()}</div>
@@ -109,7 +110,7 @@ export default function ChatPage() {
                 <div style={{ ...styles.msgAvatar, background: msg.role === 'user' ? 'var(--accent-green)' : 'var(--bg-surface)', border: '1px solid var(--border-color)', flexShrink: 0 }}>
                   {msg.role === 'user'
                     ? <User size={12} color="#052e1f" />
-                    : <Bot size={12} color="var(--accent-green)" />
+                    : <Mascot mood={msg.error ? 'concerned' : 'idle'} size={22} />
                   }
                 </div>
                 <div
@@ -125,13 +126,11 @@ export default function ChatPage() {
           {/* Typing indicator */}
           {loading && (
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
-              <div style={{ ...styles.msgAvatar, background: 'var(--bg-surface)', border: '1px solid var(--border-color)' }}>
-                <Bot size={12} color="var(--accent-green)" />
+              <div style={{ ...styles.msgAvatar, background: 'transparent', border: 'none' }}>
+                <Mascot mood="thinking" size={22} />
               </div>
               <div className="chat-bubble ai" style={{ padding: '14px 18px' }}>
-                <div style={styles.typingDots}>
-                  <span /><span /><span />
-                </div>
+                <MascotDots size={7} label="Buddy is typing" />
               </div>
             </div>
           )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../utils/supabase'
+import Mascot from '../components/Mascot'
 
 /**
  * Landing route for Google sign-in and email links (/auth/callback).
@@ -51,7 +52,7 @@ export default function AuthCallback() {
         </div>
       ) : (
         <div style={{ textAlign: 'center' }}>
-          <div className="spinner" style={{ margin: '0 auto 14px' }} />
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}><Mascot mood="thinking" size={56} /></div>
           <p style={{ color: 'var(--text-muted)' }}>Signing you in…</p>
         </div>
       )}

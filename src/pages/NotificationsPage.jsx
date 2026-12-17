@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Bell, BellOff, Trash2, CheckCheck, Search, Filter } from 'lucide-react'
 import { useNotifications } from '../contexts/NotificationContext'
 import SignalBadge from '../components/SignalBadge'
+import Mascot from '../components/Mascot'
 
 const FILTERS = ['ALL', 'BUY', 'SELL', 'HOLD', 'ACCUMULATE']
 
@@ -90,7 +91,7 @@ export default function NotificationsPage() {
         {/* Notifications List */}
         {filtered.length === 0 ? (
           <div style={styles.emptyState} className="glass-card">
-            <BellOff size={40} color="var(--text-muted)" />
+            {notifications.length === 0 ? <Mascot mood="sleepy" size={60} /> : <BellOff size={40} color="var(--text-muted)" />}
             <h3 style={{ fontFamily: 'var(--font-mono)', fontSize: '1rem', marginTop: '14px' }}>
               {notifications.length === 0 ? 'No notifications yet' : 'No results found'}
             </h3>

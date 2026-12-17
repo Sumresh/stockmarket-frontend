@@ -45,20 +45,20 @@ export const addHolding = (ticker, quantity, avg_buy_price) =>
 export const deleteHolding = (ticker) =>
   api.delete(`/portfolio/${encodeURIComponent(ticker)}`).then((r) => r.data)
 
-export const importCsvPortfolio = (csvText) =>
-  api.post('/portfolio/import-csv', { csv_text: csvText }).then((r) => r.data)
+/** Any holdings file (CSV/TSV/TXT/XLSX/PDF) -> preview of new / updated / unchanged rows. Saves nothing. */
+export const previewImport = (filename, fileBase64) =>
+  api.post('/portfolio/import/preview', { filename, file_base64: fileBase64 }, { timeout: 90000 }).then((r) => r.data)
 
-export const importGrowwCsv = (csvText) =>
-  api.post('/portfolio/import-groww-csv', { csv_text: csvText }).then((r) => r.data)
+/** Save the confirmed rows ([{ticker, quantity, avg_buy_price}]) and optionally remove sold tickers. */
+export const commitImport = (holdings, remove = []) =>
+  api.post('/portfolio/import/commit', { holdings, remove }).then((r) => r.data)
 
-export const importGrowwPortfolio = (growwApiToken) =>
-  api.post('/portfolio/import-groww', { groww_api_token: growwApiToken }).then((r) => r.data)
+// ── Intraday ──────────────────────────────────────────────────
+export const getIntradayPlan = (ticker, capital, riskPct) =>
+  api.get(`/intraday/plan/${encodeURIComponent(ticker)}`, { params: { capital, risk_pct: riskPct } }).then((r) => r.data)
 
-export const importZerodha = (fileBase64) =>
-  api.post('/portfolio/import-zerodha', { file_base64: fileBase64 }).then((r) => r.data)
-
-export const importIndmoney = (fileBase64) =>
-  api.post('/portfolio/import-indmoney', { file_base64: fileBase64 }).then((r) => r.data)
+export const scanIntraday = (capital, riskPct, tickers = []) =>
+  api.post('/intraday/scan', { capital, risk_pct: riskPct, tickers }, { timeout: 90000 }).then((r) => r.data)
 
 // ── Wishlist ──────────────────────────────────────────────────
 export const getWishlist = () => api.get('/wishlist').then((r) => r.data)

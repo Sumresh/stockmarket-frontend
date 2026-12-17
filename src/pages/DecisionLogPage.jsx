@@ -4,6 +4,7 @@ import { getDecisionLog } from '../utils/api'
 import { useNotifications } from '../contexts/NotificationContext'
 import SignalBadge from '../components/SignalBadge'
 import StockSearch from '../components/StockSearch'
+import Mascot from '../components/Mascot'
 
 const SOURCE_FILTERS = ['ALL', 'HOLDING', 'WISHLIST']
 const ACTION_FILTERS = ['ALL', 'BUY', 'SELL', 'HOLD', 'ACCUMULATE']
@@ -138,7 +139,7 @@ export default function DecisionLogPage() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="glass-card" style={styles.emptyState}>
-            <FileText size={40} color="var(--text-muted)" style={{ opacity: 0.4 }} />
+            <Mascot mood={logs.length === 0 ? 'sleepy' : 'concerned'} size={60} />
             <h3 style={{ fontFamily: 'var(--font-mono)', fontSize: '1rem', marginTop: '14px' }}>
               {logs.length === 0 ? 'No scheduler checks yet' : 'No results match your filters'}
             </h3>

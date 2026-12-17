@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useNotifications } from '../contexts/NotificationContext'
 import { getSettings, saveSettings, sendTestNotification } from '../utils/api'
 import { Avatar } from '../components/Navbar'
+import { MascotLoader } from '../components/Mascot'
 
 const CHANNELS = [
   { id: 'email', label: 'Email', icon: Mail },
@@ -79,7 +80,7 @@ export default function SettingsPage() {
     }
   }
 
-  if (loading) return <div style={{ display: 'grid', placeItems: 'center', height: '60vh' }}><div className="spinner" /></div>
+  if (loading) return <div style={{ display: 'grid', placeItems: 'center', height: '60vh' }}><MascotLoader text="Loading your settings…" /></div>
 
   return (
     <div className="page">
